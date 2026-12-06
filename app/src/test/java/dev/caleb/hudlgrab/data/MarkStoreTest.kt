@@ -82,6 +82,26 @@ class MarkStoreTest {
     }
 
     @Test
+    fun recordSeenRenewsGraceSoPruneSparesRecentlySeenVideo() {
+        val k = videoKey("a.mp4", 10)
+        store.addMark(k, "a.mp4", 10, 0, null, "")
+        t += MarkStore.GRACE_MS - 1
+        store.recordSeen(setOf(k))
+        t += 2
+        assertEquals(0, store.prune(emptySet(), fullVisibility = true))
+        assertEquals(1, store.marks(k).size)
+    }
+
+    @Test
+    fun pruneSparesStaleVideoThatIsStillVisible() {
+        val k = videoKey("a.mp4", 10)
+        store.addMark(k, "a.mp4", 10, 0, null, "")
+        t += MarkStore.GRACE_MS + 1
+        assertEquals(0, store.prune(setOf(k), fullVisibility = true))
+        assertEquals(1, store.marks(k).size)
+    }
+
+    @Test
     fun orphanCountCountsInvisibleVideosWithMarks() {
         val a = videoKey("a.mp4", 10)
         val b = videoKey("b.mp4", 20)
