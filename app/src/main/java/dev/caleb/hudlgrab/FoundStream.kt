@@ -130,10 +130,10 @@ object StreamRepo {
         _items.value = _items.value.filterNot { it.url == url }
     }
 
-    private fun keyOf(u: String): String = runCatching {
-        val x = URI(u)
+    fun keyOf(url: String): String = runCatching {
+        val x = URI(url)
         "${x.host}${x.path}"
-    }.getOrDefault(u.substringBefore('?'))
+    }.getOrDefault(url.substringBefore('?'))
 
     private val MASTER_NAMES = setOf(
         "master.m3u8",
