@@ -25,18 +25,18 @@ import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import java.io.File
 import java.io.IOException
-import java.net.SocketTimeoutException
-import java.net.UnknownHostException
 
 class DownloadService : Service() {
 
     companion object {
         private const val CHANNEL_ID = "downloads"
         private const val NOTIF_PROGRESS = 0x51
-        private const val NOTIF_RESULT = 0x52
+        private const val NOTIF_RESULT_BASE = 0x100
 
         const val ACTION_START = "dev.caleb.hudlgrab.START"
         const val ACTION_CANCEL = "dev.caleb.hudlgrab.CANCEL"
+        const val ACTION_REMOVE = "dev.caleb.hudlgrab.REMOVE"
+        private const val EXTRA_KEY = "key"
 
         private const val EXTRA_STREAM = "stream"
         private const val EXTRA_URL = "url"
@@ -60,11 +60,29 @@ class DownloadService : Service() {
             }
             ContextCompat.startForegroundService(context, intent)
         }
+
+        fun remove(context: Context, key: String) {
+            val intent = Intent(context, DownloadService::class.java).apply {
+                action = ACTION_REMOVE
+                putExtra(EXTRA_KEY, key)
+            }
+            ContextCompat.startForegroundService(context, intent)
+        }
+
+        fun cancelCurrent(context: Context) {
+            val intent = Intent(context, DownloadService::class.java).setAction(ACTION_CANCEL)
+            ContextCompat.startForegroundService(context, intent)
+        }
     }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    private val mainScope = CoroutineScope(SupervisorJob() + Dispatchers.Main.immediate)
+
+    @Volatile
     private var job: Job? = null
-    private var currentTitle: String = "Video"
+    private val queue = DownloadQueue()
+    private val eta = EtaEstimator()
+    private var resultCount = 0
 
     override fun onCreate() {
         super.onCreate()
@@ -74,39 +92,84 @@ class DownloadService : Service() {
     override fun onBind(intent: Intent?): IBinder? = null
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        if (intent?.action == ACTION_CANCEL) {
-            job?.cancel()
-            DownloadBus.set(null)
-            stopEverything()
-            return START_NOT_STICKY
-        }
-
         // Started via startForegroundService(), so we must reach startForeground()
         // before stopping, even for a malformed intent.
-        goForeground(buildProgress(currentTitle, "Preparing…", null, null))
+        val shown = queue.current?.title ?: "Video"
+        goForeground(buildProgress(shown, "Preparing…", null, null))
+        when (intent?.action) {
+            ACTION_CANCEL -> {
+                if (queue.current == null) {
+                    stopEverything()
+                } else {
+                    job?.cancel()
+                    job = null
+                    onItemFinished()
+                }
+                return START_NOT_STICKY
+            }
+            ACTION_REMOVE -> {
+                intent.getStringExtra(EXTRA_KEY)?.let { queue.remove(it) }
+                publishQueue()
+                if (queue.current == null) stopEverything()
+                return START_NOT_STICKY
+            }
+        }
+
         val stream = intent?.parcelable<FoundStream>(EXTRA_STREAM)
         if (stream == null) {
-            stopEverything()
+            if (queue.current == null) stopEverything()
             return START_NOT_STICKY
         }
         val url = intent.getStringExtra(EXTRA_URL) ?: stream.url
-        currentTitle = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
+        val title = intent.getStringExtra(EXTRA_TITLE)?.takeIf { it.isNotBlank() }
             ?: stream.pageTitle.takeIf { it.isNotBlank() }
             ?: "Hudl video"
-        val forceYtDlp = intent.getBooleanExtra(EXTRA_FORCE_YTDLP, false)
-
-        job?.cancel()
-        updateProgress(buildProgress(currentTitle, "Preparing…", null, null))
-        startDownload(stream, url, currentTitle, forceYtDlp)
+        val item = QueueItem(
+            key = StreamRepo.keyOf(url),
+            stream = stream,
+            url = url,
+            title = title,
+            forceYtDlp = intent.getBooleanExtra(EXTRA_FORCE_YTDLP, false),
+            queued = false,
+        )
+        when (queue.enqueue(item)) {
+            Enqueue.Started -> {
+                publishQueue()
+                startDownload(queue.current!!)
+            }
+            is Enqueue.Queued, Enqueue.Duplicate -> publishQueue()
+        }
         return START_NOT_STICKY
     }
 
-    private fun startDownload(
-        stream: FoundStream,
-        url: String,
-        title: String,
-        forceYtDlp: Boolean,
-    ) {
+    private fun publishQueue() {
+        DownloadBus.setQueue(queue.waiting.map { Waiting(it.key, it.title) })
+    }
+
+    /** Main thread only: moves on to the next waiting item, or shuts down. */
+    private fun onItemFinished() {
+        val next = queue.advance()
+        publishQueue()
+        if (next != null) {
+            startDownload(next)
+        } else {
+            DownloadBus.set(null)
+            stopEverything()
+        }
+    }
+
+    private fun startDownload(item: QueueItem) {
+        val stream = item.stream
+        val url = item.url
+        val title = item.title
+        val forceYtDlp = item.forceYtDlp
+        val key = item.key
+        eta.reset()
+        val position = queue.position
+        val total = queue.total
+        fun notifTitle() = if (queue.total > 1) "Downloading ${queue.position} of ${queue.total} · $title" else title
+        DownloadBus.set(DlState.Running(title, "Preparing…", null, "", key, position, total, null))
+        updateProgress(buildProgress(notifTitle(), "Preparing…", null, null))
         // LAZY so `job` is assigned before the body can reach finish(): a download
         // replaced by a newer one must not stop the service out from under it.
         val launched = scope.launch(start = CoroutineStart.LAZY) {
@@ -114,19 +177,25 @@ class DownloadService : Service() {
             var ytdlpReason: String? = null
             var lastNotify = 0L
             var lastPercent: Int? = -1
+            var sawData = false
+            fun isCurrent() = job === self.coroutineContext[Job]
             fun progress(p: Progress) {
-                DownloadBus.set(DlState.Running(title, p.phase, p.percent, p.detail))
-                // The system drops notification updates past ~5/s; per-segment ticks exceed that.
+                if (!isCurrent()) return
                 val now = System.currentTimeMillis()
+                if ((p.percent ?: 0) > 0) sawData = true
+                val etaMs = eta.add(now, p.percent)
+                DownloadBus.set(
+                    DlState.Running(title, p.phase, p.percent, p.detail, key, queue.position, queue.total, etaMs),
+                )
+                // The system drops notification updates past ~5/s; per-segment ticks exceed that.
                 if (now - lastNotify >= 500 || p.percent != lastPercent) {
                     lastNotify = now
                     lastPercent = p.percent
-                    updateProgress(buildProgress(title, p.phase, p.percent, p.detail))
+                    updateProgress(buildProgress(notifTitle(), p.phase, p.percent, p.detail))
                 }
             }
-            fun isCurrent() = job === self.coroutineContext[Job]
             fun finish() {
-                if (isCurrent()) stopEverything()
+                mainScope.launch { if (isCurrent()) onItemFinished() }
             }
             var leftover: File? = null
             try {
@@ -187,8 +256,7 @@ class DownloadService : Service() {
                 // no ffmpeg to remux with, so trust the content over the extension.
                 if (mime != "video/mp2t" && looksLikeTs(file)) mime = "video/mp2t"
                 if (mime == "video/mp2t") {
-                    DownloadBus.set(DlState.Running(title, "Finishing…", 99, "Remuxing to MP4"))
-                    updateProgress(buildProgress(title, "Finishing…", 99, "Remuxing to MP4"))
+                    progress(Progress("Finishing…", 99, "Remuxing to MP4"))
                     // Never derive this from the input's name: TS bytes in a ".mp4" file
                     // would make input and output the same path.
                     val mp4 = File(cacheDir, "remux_${System.currentTimeMillis()}.mp4")
@@ -201,8 +269,7 @@ class DownloadService : Service() {
                     // else: saved as .ts to Downloads; still playable in VLC/MX.
                 }
                 if (mime == "video/mp4") {
-                    DownloadBus.set(DlState.Running(title, "Finishing…", 99, "Writing title metadata"))
-                    updateProgress(buildProgress(title, "Finishing…", 99, "Writing title metadata"))
+                    progress(Progress("Finishing…", 99, "Writing title metadata"))
                     val tagged = Mp4Metadata.write(
                         file,
                         Mp4Metadata.Tags(
@@ -226,20 +293,27 @@ class DownloadService : Service() {
                 )
                 file.delete()
 
-                DownloadBus.set(DlState.Done(title, saved.displayPath, saved.uri, mime, outcome.engine, outcome.note))
+                if (isCurrent()) {
+                    DownloadBus.set(null)
+                    DownloadBus.setResult(
+                        DlState.Done(title, saved.displayPath, saved.uri, mime, outcome.engine, outcome.note),
+                    )
+                }
                 showResult(title, saved, mime, outcome.note)
                 finish()
             } catch (t: Throwable) {
                 leftover?.delete()
                 if (t is CancellationException || !self.isActive) {
-                    // Cancelled by the user, or replaced by a newer download.
-                    if (isCurrent()) DownloadBus.set(null)
+                    // Cancelled by the user; the service already moved on.
                     finish()
                     return@launch
                 }
                 Log.w(TAG, "Download failed for $url", t)
-                val message = friendly(t)
-                DownloadBus.set(DlState.Failed(title, message, stream))
+                val message = DownloadErrors.message(t, item.queued, sawData)
+                if (isCurrent()) {
+                    DownloadBus.set(null)
+                    DownloadBus.setResult(DlState.Failed(title, message, stream))
+                }
                 showFailure(title, message)
                 finish()
             }
@@ -264,18 +338,6 @@ class DownloadService : Service() {
             sync(0) && (sync(188) || sync(192)) && (n < 377 || sync(376))
         }
     }.getOrDefault(false)
-
-    private fun friendly(t: Throwable): String = when (t) {
-        is HttpStatusException -> when (t.code) {
-            401, 403 -> "Hudl refused the stream (HTTP ${t.code}). The signed link has likely expired — go back, press play again, then download the fresh capture."
-            404 -> "Stream not found (HTTP 404). It may have expired or been removed."
-            429 -> "Hudl rate-limited the download (HTTP 429). Wait a minute and retry."
-            else -> "The video server returned HTTP ${t.code}."
-        }
-        is UnknownHostException -> "Couldn't reach the video server. Check your connection."
-        is SocketTimeoutException -> "The video server timed out. Try a fresh capture."
-        else -> t.message ?: t.javaClass.simpleName
-    }
 
     // ---- notifications -------------------------------------------------
 
@@ -357,7 +419,7 @@ class DownloadService : Service() {
         if (pending != null) builder.setContentIntent(pending)
         if (pending != null) builder.addAction(0, "Play", pending)
 
-        postNotification(NOTIF_RESULT, builder.build())
+        postNotification(NOTIF_RESULT_BASE + resultCount++, builder.build())
     }
 
     private fun showFailure(title: String, message: String) {
@@ -369,7 +431,7 @@ class DownloadService : Service() {
             .setAutoCancel(true)
             .setContentIntent(openAppIntent())
             .setPriority(NotificationCompat.PRIORITY_DEFAULT)
-        postNotification(NOTIF_RESULT, builder.build())
+        postNotification(NOTIF_RESULT_BASE + resultCount++, builder.build())
     }
 
     private fun stopEverything() {
@@ -379,6 +441,7 @@ class DownloadService : Service() {
 
     override fun onDestroy() {
         scope.cancel()
+        mainScope.cancel()
         super.onDestroy()
     }
 }

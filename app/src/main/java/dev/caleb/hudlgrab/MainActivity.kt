@@ -351,6 +351,14 @@ class MainActivity : AppCompatActivity() {
             repeatOnLifecycle(Lifecycle.State.STARTED) {
                 launch { StreamRepo.items.collect { refreshChrome() } }
                 launch { DownloadBus.state.collect { renderDownload(it) } }
+                launch {
+                    DownloadBus.result.collect {
+                        if (it != null) {
+                            renderDownload(it)
+                            DownloadBus.clearResult()
+                        }
+                    }
+                }
                 launch { UpdateBus.state.collect { renderUpdate(it) } }
             }
         }
@@ -593,7 +601,6 @@ class MainActivity : AppCompatActivity() {
             // Done/Failed are one-shot: clear them once shown, or the StateFlow would
             // replay the snackbar/dialog every time the activity comes back to the front.
             is DlState.Done -> {
-                DownloadBus.set(null)
                 progress.visibility = View.GONE
                 val bar = Snackbar.make(
                     findViewById(R.id.root),
@@ -606,7 +613,6 @@ class MainActivity : AppCompatActivity() {
                 bar.show()
             }
             is DlState.Failed -> {
-                DownloadBus.set(null)
                 progress.visibility = View.GONE
                 AlertDialog.Builder(this)
                     .setTitle("Download failed")
