@@ -43,6 +43,7 @@ import dev.caleb.hudlgrab.ui.home.HomeScreen
 import dev.caleb.hudlgrab.ui.player.PlayerScreen
 import dev.caleb.hudlgrab.ui.signin.SignInScreen
 import dev.caleb.hudlgrab.ui.theme.Brand
+import dev.caleb.hudlgrab.ui.common.openFilmFolder
 import dev.caleb.hudlgrab.web.BrowseRules
 import kotlinx.coroutines.flow.SharedFlow
 
@@ -108,6 +109,7 @@ private fun AppNav(
 
     val onMenu: (MenuItem) -> Unit = { item ->
         when (item) {
+            MenuItem.OPEN_FOLDER -> openFilmFolder(context)
             MenuItem.CHECK_UPDATES -> {
                 vm.prefs.lastUpdateCheck = 0
                 dialogs.checkForUpdates(manual = true)

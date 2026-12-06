@@ -17,9 +17,9 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.Lock
-import androidx.compose.material.icons.filled.Refresh
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.Lock
+import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -137,13 +137,13 @@ fun BrowseScreen(
             Modifier.background(Brand.surface).statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onHome) { Icon(Icons.Filled.Home, contentDescription = "Home") }
+            IconButton(onClick = onHome) { Icon(Icons.Rounded.Home, contentDescription = "Home", tint = Brand.text) }
             Row(
                 Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
                     .background(Brand.surfaceHi).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Lock, contentDescription = null, tint = Brand.muted, modifier = Modifier.size(14.dp))
+                Icon(Icons.Rounded.Lock, contentDescription = null, tint = Brand.muted, modifier = Modifier.size(14.dp))
                 val label = BrowseRules.addressLabel(pageUrl)
                 val host = label.substringBefore(" / ")
                 val rest = label.removePrefix(host)
@@ -158,7 +158,7 @@ fun BrowseScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = { web.reload() }) { Icon(Icons.Filled.Refresh, contentDescription = "Reload") }
+            IconButton(onClick = { web.reload() }) { Icon(Icons.Rounded.Refresh, contentDescription = "Reload", tint = Brand.text) }
             AppMenu(BROWSE_MENU, onMenu)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(Brand.stroke)) {

@@ -35,10 +35,13 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Language
 import androidx.compose.material.icons.filled.Link
+import androidx.compose.material.icons.rounded.FolderOpen
+import androidx.compose.material.icons.rounded.Update
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -209,7 +212,7 @@ fun HomeScreen(
                     Column(Modifier.weight(1f).fillMaxSize()) {
                         Row(Modifier.fillMaxWidth().padding(start = 8.dp, end = 4.dp, top = 8.dp), verticalAlignment = Alignment.CenterVertically) {
                             SectionLabel("Your film · ${videos.size}", Modifier.weight(1f).padding(start = 8.dp))
-                            AppMenu(HOME_MENU, onMenu)
+                            HeaderActions(onMenu)
                         }
                         if (videos.isEmpty()) {
                             Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
@@ -242,7 +245,7 @@ fun HomeScreen(
                         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
                             Image(painterResource(R.drawable.logo_wordmark), null, Modifier.weight(1f, false).height(32.dp))
                             Spacer(Modifier.weight(1f))
-                            AppMenu(HOME_MENU, onMenu)
+                            HeaderActions(onMenu)
                         }
                     }
                     item {
@@ -318,6 +321,17 @@ private class RowActions(
     val onShare: () -> Unit,
     val onDelete: () -> Unit,
 )
+
+@Composable
+private fun HeaderActions(onMenu: (MenuItem) -> Unit) {
+    IconButton(onClick = { onMenu(MenuItem.OPEN_FOLDER) }) {
+        Icon(Icons.Rounded.FolderOpen, contentDescription = "Open film folder", tint = Brand.text)
+    }
+    IconButton(onClick = { onMenu(MenuItem.CHECK_UPDATES) }) {
+        Icon(Icons.Rounded.Update, contentDescription = "Check for updates", tint = Brand.text)
+    }
+    AppMenu(HOME_MENU, onMenu)
+}
 
 @Composable
 private fun SectionLabel(text: String, modifier: Modifier = Modifier) {
