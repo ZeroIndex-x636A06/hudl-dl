@@ -22,11 +22,9 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
-import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import kotlinx.coroutines.flow.combine
-import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 enum class StartRoute { SIGNIN, HOME }
@@ -47,15 +45,18 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
         _signedIn.value = value
     }
 
-    /** Null until the library has loaded once, then where the app should open. */
-    val startRoute: StateFlow<StartRoute?> =
-        combine(library.loaded, signedIn, library.videos) { loaded, signed, videos ->
-            when {
-                !loaded -> null
-                !signed && videos.isEmpty() -> StartRoute.SIGNIN
-                else -> StartRoute.HOME
-            }
-        }.stateIn(viewModelScope, SharingStarted.Eagerly, null)
+    private val _startRoute = MutableStateFlow<StartRoute?>(null)
+
+    /** Null until the library first loads, then fixed for the ViewModel's life (latched). */
+    val startRoute: StateFlow<StartRoute?> = _startRoute.asStateFlow()
+
+    init {
+        viewModelScope.launch {
+            library.loaded.first { it }
+            _startRoute.value =
+                if (!signedIn.value && library.videos.value.isEmpty()) StartRoute.SIGNIN else StartRoute.HOME
+        }
+    }
 
     private var refreshJob: Job? = null
 

@@ -50,6 +50,8 @@ class LibraryRepository(
         val list = try {
             source.query()
         } catch (_: Exception) {
+            // Keep the old list, skip recordSeen/prune, but let the app leave the splash.
+            _loaded.value = true
             return@withContext
         }
         val keys = list.map { it.key }.toSet()

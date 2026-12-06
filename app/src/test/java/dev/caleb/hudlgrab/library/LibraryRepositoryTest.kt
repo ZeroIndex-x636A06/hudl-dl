@@ -33,6 +33,7 @@ class LibraryRepositoryTest {
         val repo = LibraryRepository({ throw IllegalStateException("provider died") }, store) { MediaAccess.FULL }
         runBlocking { repo.refresh() }
         assertEquals(1, store.marks(k).size)
+        assertTrue(repo.loaded.value)
 
         val ok = LibraryRepository({ listOf(video(k)) }, store) { MediaAccess.FULL }
         runBlocking { ok.refresh() }
