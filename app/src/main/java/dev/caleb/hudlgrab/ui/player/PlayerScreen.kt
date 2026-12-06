@@ -77,6 +77,13 @@ import dev.caleb.hudlgrab.player.PlayerState
 import dev.caleb.hudlgrab.player.Timeline
 import dev.caleb.hudlgrab.player.VideoSurface
 import dev.caleb.hudlgrab.ui.theme.Brand
+import android.widget.Toast
+import androidx.compose.material3.SnackbarDuration
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
+import androidx.compose.material3.SnackbarResult
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -140,10 +147,58 @@ private fun PlayerBody(vm: AppViewModel, video: LibraryVideo, onBack: () -> Unit
             if (landscape) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
     }
 
-    if (landscape) {
-        Landscape(controller, state, marks, video.title, onBack, toggleFullscreen)
-    } else {
-        Portrait(controller, state, marks, video.title, onBack, toggleFullscreen)
+    val scope = rememberCoroutineScope()
+    val snackbar = remember { SnackbarHostState() }
+    var editingId by remember { mutableStateOf<Long?>(null) }
+    val store = vm.store
+    val actions = remember(controller, marks) {
+        MarkActions(
+            onPrev = { PlayerMath.prevMark(marks, controller.state.value.positionMs)?.let { controller.seekTo(it.startMs) } },
+            onNext = { PlayerMath.nextMark(marks, controller.state.value.positionMs)?.let { controller.seekTo(it.startMs) } },
+            onTap = { m -> if (m.endMs != null) controller.loopRange(m.startMs, m.endMs) else controller.seekTo(m.startMs) },
+            onEdit = { editingId = it.id },
+            onCommitLabel = { m, label ->
+                editingId = null
+                if (label != m.label) scope.launch(Dispatchers.IO) { runCatching { store.rename(m.id, label) } }
+            },
+            onDelete = { m ->
+                scope.launch {
+                    val deleted = withContext(Dispatchers.IO) { runCatching { store.delete(m.id) }.getOrNull() } ?: return@launch
+                    snackbar.currentSnackbarData?.dismiss()
+                    val result = snackbar.showSnackbar("Mark deleted", "Undo", duration = SnackbarDuration.Short)
+                    if (result == SnackbarResult.ActionPerformed) {
+                        val restored = withContext(Dispatchers.IO) {
+                            runCatching {
+                                store.restore(deleted)
+                                store.marks(video.key).any { it.id == deleted.id }
+                            }.getOrDefault(false)
+                        }
+                        if (!restored) Toast.makeText(context, "Couldn't restore mark", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            },
+        )
+    }
+    val onAddMark = {
+        val s = controller.state.value
+        val start = if (s.ab.active) s.ab.a!! else s.positionMs
+        val end = if (s.ab.active) s.ab.b else null
+        scope.launch {
+            val mark = withContext(Dispatchers.IO) {
+                runCatching { store.addMark(video.key, video.displayName, video.size, start, end, "") }.getOrNull()
+            }
+            if (mark != null) editingId = mark.id
+        }
+        Unit
+    }
+
+    Box(Modifier.fillMaxSize()) {
+        if (landscape) {
+            Landscape(controller, state, marks, video.title, onBack, toggleFullscreen, actions, editingId, onAddMark)
+        } else {
+            Portrait(controller, state, marks, video.title, onBack, toggleFullscreen, actions, editingId, onAddMark)
+        }
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp))
     }
 }
 
@@ -155,6 +210,9 @@ private fun Portrait(
     title: String,
     onBack: () -> Unit,
     onFullscreen: () -> Unit,
+    actions: MarkActions,
+    editingId: Long?,
+    onAddMark: () -> Unit,
 ) {
     Column(Modifier.fillMaxSize().background(Brand.ink).statusBarsPadding().navigationBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -171,10 +229,9 @@ private fun Portrait(
             Timeline(state, marks, onSeek = c::seekTo, modifier = Modifier.padding(top = 4.dp))
             FineScrubStrip(state, marks, onScrub = c::seekTo)
             Transport(c, Modifier.fillMaxWidth().padding(vertical = 10.dp), playing = state.playing, big = 72)
-            Tools(c, state, landscape = false)
+            Tools(c, state, landscape = false, onAddMark = onAddMark)
         }
-        // Marks list goes here (Task 12).
-        Box(Modifier.weight(1f).fillMaxWidth())
+        MarksPanel(marks, state.positionMs, editingId, actions, Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp))
     }
 }
 
@@ -186,6 +243,9 @@ private fun Landscape(
     title: String,
     onBack: () -> Unit,
     onFullscreen: () -> Unit,
+    actions: MarkActions,
+    editingId: Long?,
+    onAddMark: () -> Unit,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var interactions by remember { mutableIntStateOf(0) }
@@ -219,13 +279,15 @@ private fun Landscape(
                 }
                 FineScrubStrip(state, marks, onScrub = c::seekTo)
                 Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Tools(c, state, landscape = true, modifier = Modifier.weight(1f))
+                    Tools(c, state, landscape = true, onAddMark = onAddMark, modifier = Modifier.weight(1f))
                     SpeedChips(state.speed, c::setSpeed)
                 }
             }
         }
-        // Marks panel goes here (Task 12).
-        Box(Modifier.weight(0.3f).fillMaxSize().background(Brand.surface))
+        MarksPanel(
+            marks, state.positionMs, editingId, actions,
+            Modifier.weight(0.3f).fillMaxSize().background(Brand.surface).statusBarsPadding().padding(top = 8.dp),
+        )
     }
 }
 
@@ -326,7 +388,7 @@ private fun TransportButton(icon: ImageVector, description: String, dim: Boolean
 }
 
 @Composable
-private fun Tools(c: PlayerController, state: PlayerState, landscape: Boolean, modifier: Modifier = Modifier) {
+private fun Tools(c: PlayerController, state: PlayerState, landscape: Boolean, onAddMark: () -> Unit, modifier: Modifier = Modifier) {
     val abLabel = if (landscape) "A–B" else "A–B loop"
     val abText = when {
         state.ab.a != null && state.ab.b == null -> "Set B"
@@ -340,9 +402,8 @@ private fun Tools(c: PlayerController, state: PlayerState, landscape: Boolean, m
     ) {
         ToolButton(Icons.Filled.Replay, if (landscape) "5s" else "Back 5s", false, landscape, c::back5)
         ToolButton(Icons.Filled.Repeat, abText, abOn, landscape, c::tapAb)
-        // Task 12 wires Mark.
         Row(
-            Modifier.background(Brand.accent, if (landscape) RoundedCornerShape(24.dp) else CircleShape).clickable { }
+            Modifier.background(Brand.accent, if (landscape) RoundedCornerShape(24.dp) else CircleShape).clickable(onClick = onAddMark)
                 .padding(horizontal = if (landscape) 16.dp else 14.dp, vertical = 12.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {

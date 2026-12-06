@@ -41,6 +41,11 @@ object PlayerMath {
 
     fun prevMark(marks: List<Mark>, positionMs: Long): Mark? = marks.lastOrNull { it.startMs < positionMs - 250 }
 
+    /** The mark whose range holds the position, else the last point at or before it within 2 s. */
+    fun activeMark(marks: List<Mark>, positionMs: Long): Mark? =
+        marks.firstOrNull { it.endMs != null && positionMs >= it.startMs && positionMs <= it.endMs }
+            ?: marks.lastOrNull { it.endMs == null && it.startMs <= positionMs && positionMs - it.startMs <= 2_000 }
+
     fun scrubMs(dxDp: Float): Long = (dxDp * 10f).roundToLong()
 
     fun fineWindow(positionMs: Long, durationMs: Long, windowMs: Long = 180_000): LongRange {

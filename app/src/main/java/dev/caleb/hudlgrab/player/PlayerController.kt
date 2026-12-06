@@ -53,6 +53,15 @@ class PlayerController(
 
     private val listener = object : Player.Listener {
         override fun onEvents(player: Player, events: Player.Events) = refresh()
+
+        override fun onPlaybackStateChanged(playbackState: Int) {
+            // B at (or within a poll tick of) the end: ExoPlayer ends before the 50 ms poll can loop.
+            val a = _state.value.ab.takeIf { it.active }?.a
+            if (playbackState == Player.STATE_ENDED && a != null) {
+                player.seekTo(a)
+                player.play()
+            }
+        }
     }
 
     private val pollJob: Job
@@ -98,18 +107,32 @@ class PlayerController(
             player.pause()
             saveNow()
         } else {
+            // Flush a pending frame step so play starts from where the user stepped to.
+            _state.value.pendingStepMs?.let { doSeek(it) }
+            cancelStep()
             if (player.playbackState == Player.STATE_ENDED) player.seekTo(0)
             player.play()
         }
     }
 
+    private fun cancelStep() {
+        stepJob?.cancel()
+        stepJob = null
+        if (_state.value.pendingStepMs != null) _state.value = _state.value.copy(pendingStepMs = null)
+    }
+
     fun seekTo(ms: Long) {
+        cancelStep()
+        doSeek(ms)
+    }
+
+    private fun doSeek(ms: Long) {
         val duration = _state.value.durationMs
         player.seekTo(if (duration > 0) ms.coerceIn(0, duration) else maxOf(ms, 0))
         refresh()
     }
 
-    fun skip(deltaMs: Long) = seekTo(player.currentPosition + deltaMs)
+    fun skip(deltaMs: Long) = seekTo((_state.value.pendingStepMs ?: player.currentPosition) + deltaMs)
 
     fun back5() {
         skip(-5_000)
@@ -126,7 +149,7 @@ class PlayerController(
         stepJob = scope.launch {
             delay(120)
             _state.value = _state.value.copy(pendingStepMs = null)
-            seekTo(target)
+            doSeek(target)
         }
     }
 
