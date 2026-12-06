@@ -15,6 +15,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
@@ -33,8 +34,9 @@ private val AbFill = Color(0x66FFC53D)
 @Composable
 fun Timeline(state: PlayerState, marks: List<Mark>, onSeek: (Long) -> Unit, modifier: Modifier = Modifier) {
     val duration = state.durationMs
+    val onSeekNow by rememberUpdatedState(onSeek)
     fun seekAt(x: Float, width: Float) {
-        if (duration > 0 && width > 0f) onSeek((x / width * duration).toLong().coerceIn(0, duration))
+        if (duration > 0 && width > 0f) onSeekNow((x / width * duration).toLong().coerceIn(0, duration))
     }
     Canvas(
         modifier
@@ -86,8 +88,15 @@ fun FineScrubStrip(state: PlayerState, marks: List<Mark>, onScrub: (Long) -> Uni
     var frozen by remember { mutableStateOf<LongRange?>(null) }
     val window = frozen ?: live
     val span = (window.last - window.first).coerceAtLeast(1)
+    val stateNow by rememberUpdatedState(state)
+    val windowNow by rememberUpdatedState(window)
+    val onScrubNow by rememberUpdatedState(onScrub)
 
-    fun at(x: Float, width: Float) = window.first + (x / width * span).toLong().coerceIn(0, span)
+    fun at(x: Float, width: Float): Long {
+        val w = windowNow
+        val sp = (w.last - w.first).coerceAtLeast(1)
+        return w.first + (x / width * sp).toLong().coerceIn(0, sp)
+    }
 
     androidx.compose.foundation.layout.Column(modifier) {
         Canvas(
@@ -95,17 +104,17 @@ fun FineScrubStrip(state: PlayerState, marks: List<Mark>, onScrub: (Long) -> Uni
                 .fillMaxWidth()
                 .height(44.dp)
                 .background(Brand.surfaceHi, RoundedCornerShape(12.dp))
-                .pointerInput(live.first, live.last) {
-                    detectTapGestures { onScrub(at(it.x, size.width.toFloat())) }
+                .pointerInput(Unit) {
+                    detectTapGestures { onScrubNow(at(it.x, size.width.toFloat())) }
                 }
                 .pointerInput(Unit) {
                     detectDragGestures(
-                        onDragStart = { frozen = PlayerMath.fineWindow(state.positionMs, state.durationMs) },
+                        onDragStart = { frozen = PlayerMath.fineWindow(stateNow.positionMs, stateNow.durationMs) },
                         onDragEnd = { frozen = null },
                         onDragCancel = { frozen = null },
                     ) { change, _ ->
                         change.consume()
-                        onScrub(at(change.position.x, size.width.toFloat()))
+                        onScrubNow(at(change.position.x, size.width.toFloat()))
                     }
                 },
         ) {

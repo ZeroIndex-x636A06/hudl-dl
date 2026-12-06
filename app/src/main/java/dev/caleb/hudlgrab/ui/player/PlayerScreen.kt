@@ -189,8 +189,8 @@ private fun Landscape(
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var interactions by remember { mutableIntStateOf(0) }
-    LaunchedEffect(controlsVisible, state.playing, interactions) {
-        if (controlsVisible && state.playing) {
+    LaunchedEffect(controlsVisible, interactions) {
+        if (controlsVisible) {
             delay(3_000)
             controlsVisible = false
         }

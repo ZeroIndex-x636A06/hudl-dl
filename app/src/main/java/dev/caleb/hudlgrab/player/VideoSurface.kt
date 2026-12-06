@@ -17,6 +17,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -49,6 +50,8 @@ fun VideoSurface(
     var offset by remember { mutableStateOf(Offset.Zero) }
     val density = LocalDensity.current.density
     val slop = LocalViewConfiguration.current.touchSlop
+    val onScrubNow by rememberUpdatedState(onScrub)
+    val onTapNow by rememberUpdatedState(onTap)
 
     fun reset() {
         scale = 1f
@@ -90,7 +93,7 @@ fun VideoSurface(
                             totalDy += d.y
                             if (!scrubbing && abs(totalDx) > slop && abs(totalDx) > abs(totalDy)) scrubbing = true
                             if (scrubbing) {
-                                onScrub(PlayerMath.scrubMs(d.x / density))
+                                onScrubNow(PlayerMath.scrubMs(d.x / density))
                                 change.consume()
                             }
                         }
@@ -103,7 +106,7 @@ fun VideoSurface(
                             lastTapAt = 0
                         } else {
                             lastTapAt = now
-                            onTap()
+                            onTapNow()
                         }
                     }
                 }
