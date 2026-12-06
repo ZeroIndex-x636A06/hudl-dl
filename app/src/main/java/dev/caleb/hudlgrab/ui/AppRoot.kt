@@ -189,7 +189,14 @@ private fun AppNav(
             ),
         ) { entry ->
             // Navigation has already decoded the argument; do not decode it again.
-            BrowseScreen(vm, entry.arguments?.getString("url"), onHome = { goHome() }, onMenu = onMenu)
+            BrowseScreen(
+                vm,
+                entry.arguments?.getString("url"),
+                onHome = { goHome() },
+                onMenu = onMenu,
+                onPlay = { key -> nav.navigate(Routes.player(key)) },
+                onSessionExpired = { nav.navigate(Routes.SIGNIN) },
+            )
         }
     }
 }

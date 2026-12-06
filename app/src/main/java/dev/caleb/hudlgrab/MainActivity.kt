@@ -31,7 +31,6 @@ class MainActivity : AppCompatActivity() {
     private val vm: AppViewModel by viewModels()
     private lateinit var dialogs: AppDialogs
     private val pendingUrls = MutableSharedFlow<String>(replay = 1, extraBufferCapacity = 4)
-    private var lastCapturedToastAt = 0L
 
     private val notifPermission =
         registerForActivityResult(ActivityResultContracts.RequestPermission()) { }
@@ -51,13 +50,8 @@ class MainActivity : AppCompatActivity() {
                 when (event) {
                     is WebEvent.Toast -> toast(event.text)
                     is WebEvent.OpenExternal -> openExternally(event.url)
-                    is WebEvent.Captured -> {
-                        val now = System.currentTimeMillis()
-                        if (now - lastCapturedToastAt > 3500) {
-                            lastCapturedToastAt = now
-                            toast("${if (event.stream.kind == StreamKind.HLS) "HLS" else "MP4"} stream captured")
-                        }
-                    }
+                    // Browse shows its own "video found" snackbar.
+                    is WebEvent.Captured -> Unit
                 }
             }
         }

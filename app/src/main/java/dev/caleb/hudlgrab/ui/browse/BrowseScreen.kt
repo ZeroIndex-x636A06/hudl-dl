@@ -1,5 +1,7 @@
 package dev.caleb.hudlgrab.ui.browse
 
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
@@ -10,51 +12,59 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.imePadding
-import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Home
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.SnackbarHost
+import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.caleb.hudlgrab.AppViewModel
 import dev.caleb.hudlgrab.DownloadBus
+import dev.caleb.hudlgrab.FoundStream
 import dev.caleb.hudlgrab.Prefs
 import dev.caleb.hudlgrab.StreamRepo
 import dev.caleb.hudlgrab.ui.AppMenu
 import dev.caleb.hudlgrab.ui.BROWSE_MENU
 import dev.caleb.hudlgrab.ui.MenuItem
 import dev.caleb.hudlgrab.ui.WebHost
+import dev.caleb.hudlgrab.ui.common.DownloadDock
 import dev.caleb.hudlgrab.ui.theme.Brand
-import dev.caleb.hudlgrab.web.BrowseBar
 import dev.caleb.hudlgrab.web.BrowseRules
-import dev.caleb.hudlgrab.web.DownloadAction
+import dev.caleb.hudlgrab.web.WebEvent
 
-/** Stub: Task 10 builds the full Browse (bottom-bar states, chooser, queue). */
 @Composable
 fun BrowseScreen(
     vm: AppViewModel,
     url: String?,
     onHome: () -> Unit,
     onMenu: (MenuItem) -> Unit,
+    onPlay: (videoKey: String) -> Unit,
+    onSessionExpired: () -> Unit,
 ) {
     val web = vm.web
     val context = LocalContext.current
@@ -63,9 +73,35 @@ fun BrowseScreen(
     val items by StreamRepo.items.collectAsStateWithLifecycle()
     val running by DownloadBus.state.collectAsStateWithLifecycle()
     val queue by DownloadBus.queue.collectAsStateWithLifecycle()
+    val signedIn by vm.signedIn.collectAsStateWithLifecycle()
+    val snackbar = remember { SnackbarHostState() }
+    var chooserOpen by remember { mutableStateOf(false) }
 
     LaunchedEffect(url) {
         if (url != null) web.load(url) else if (web.url.value.isBlank()) web.load(Prefs.DEFAULT_START)
+    }
+
+    // Hudl bounced us to its login: the session is gone, so go back through Sign-in.
+    LaunchedEffect(pageUrl, signedIn) {
+        if (signedIn && BrowseRules.isSignInPage(pageUrl)) {
+            vm.setSignedIn(false)
+            onSessionExpired()
+        }
+    }
+
+    // "Video found" for the page being viewed, at most every 3.5 s.
+    LaunchedEffect(Unit) {
+        var last = 0L
+        web.events.collect { event ->
+            if (event is WebEvent.Captured && event.stream.pageUrl == web.url.value) {
+                val now = System.currentTimeMillis()
+                if (now - last > 3500) {
+                    last = now
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar("Video found — ready to download")
+                }
+            }
+        }
     }
 
     BackHandler { if (web.canGoBack()) web.goBack() else onHome() }
@@ -75,6 +111,11 @@ fun BrowseScreen(
         queue.forEach { add(it.key) }
     }
     val bar = BrowseRules.barState(items, pageUrl, busy, running != null)
+
+    fun startDownload(stream: FoundStream) {
+        vm.download(stream)
+        Toast.makeText(context, "Download started — you can keep browsing.", Toast.LENGTH_SHORT).show()
+    }
 
     Column(Modifier.fillMaxSize().background(Brand.ink).imePadding()) {
         Row(
@@ -87,11 +128,16 @@ fun BrowseScreen(
                     .background(Brand.surfaceHi).padding(horizontal = 14.dp),
                 verticalAlignment = Alignment.CenterVertically,
             ) {
-                Icon(Icons.Filled.Lock, contentDescription = null, tint = Brand.muted, modifier = Modifier.height(14.dp))
+                Icon(Icons.Filled.Lock, contentDescription = null, tint = Brand.muted, modifier = Modifier.size(14.dp))
+                val label = BrowseRules.addressLabel(pageUrl)
+                val host = label.substringBefore(" / ")
+                val rest = label.removePrefix(host)
                 Text(
-                    BrowseRules.addressLabel(pageUrl),
+                    buildAnnotatedString {
+                        withStyle(SpanStyle(color = Brand.text)) { append(host) }
+                        withStyle(SpanStyle(color = Brand.muted)) { append(rest) }
+                    },
                     Modifier.padding(start = 8.dp),
-                    color = Brand.text,
                     fontSize = 14.sp,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
@@ -111,46 +157,26 @@ fun BrowseScreen(
                 )
             }
         }
-        WebHost(web, Modifier.weight(1f).fillMaxWidth())
-
-        Row(
-            Modifier.fillMaxWidth().background(Brand.surface).navigationBarsPadding()
-                .padding(horizontal = 16.dp, vertical = 12.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            val running = running
-            val text = when {
-                running != null -> running.percent?.let { "Downloading $it%" } ?: "Downloading…"
-                bar is BrowseBar.Ready -> bar.title
-                bar is BrowseBar.Idle -> bar.hint
-                else -> ""
-            }
-            Text(
-                text,
-                Modifier.weight(1f).padding(end = 12.dp),
-                color = if (bar is BrowseBar.Ready) Brand.text else Brand.muted,
-                maxLines = 2,
-                overflow = TextOverflow.Ellipsis,
-            )
-            val ready = bar as? BrowseBar.Ready
-            Button(
-                enabled = ready != null && ready.action != DownloadAction.QUEUED,
-                onClick = {
-                    ready?.streams?.firstOrNull()?.let {
-                        vm.download(it)
-                        Toast.makeText(context, "Download started — you can keep browsing.", Toast.LENGTH_SHORT).show()
-                    }
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = Brand.accent),
-            ) {
-                Text(
-                    when (ready?.action) {
-                        DownloadAction.ADD_TO_QUEUE -> "Add to queue"
-                        DownloadAction.QUEUED -> "Queued"
-                        else -> "Download"
-                    },
-                )
-            }
+        Box(Modifier.weight(1f).fillMaxWidth()) {
+            WebHost(web, Modifier.fillMaxSize())
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(12.dp))
         }
+        DownloadDock(vm, onPlay)
+        BrowseBottomBar(bar) {
+            val ready = bar as? dev.caleb.hudlgrab.web.BrowseBar.Ready ?: return@BrowseBottomBar
+            if (ready.streams.size > 1) chooserOpen = true else startDownload(ready.streams.first())
+        }
+    }
+
+    val ready = bar as? dev.caleb.hudlgrab.web.BrowseBar.Ready
+    if (chooserOpen && ready != null) {
+        StreamChooserSheet(
+            streams = ready.streams,
+            onDownload = {
+                chooserOpen = false
+                startDownload(it)
+            },
+            onDismiss = { chooserOpen = false },
+        )
     }
 }
