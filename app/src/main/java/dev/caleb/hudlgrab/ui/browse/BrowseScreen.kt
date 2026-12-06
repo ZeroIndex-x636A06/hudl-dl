@@ -31,6 +31,7 @@ import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -56,6 +57,7 @@ import dev.caleb.hudlgrab.ui.common.DownloadDock
 import dev.caleb.hudlgrab.ui.theme.Brand
 import dev.caleb.hudlgrab.web.BrowseRules
 import dev.caleb.hudlgrab.web.WebEvent
+import kotlinx.coroutines.launch
 
 @Composable
 fun BrowseScreen(
@@ -77,8 +79,17 @@ fun BrowseScreen(
     val snackbar = remember { SnackbarHostState() }
     var chooserOpen by remember { mutableStateOf(false) }
 
+    // Load the url argument once per navigation (this back-stack entry), not on every re-entry.
+    var consumed by rememberSaveable { mutableStateOf(false) }
     LaunchedEffect(url) {
-        if (url != null) web.load(url) else if (web.url.value.isBlank()) web.load(Prefs.DEFAULT_START)
+        if (url != null) {
+            if (!consumed) {
+                consumed = true
+                web.load(url)
+            }
+        } else if (web.url.value.isBlank()) {
+            web.load(Prefs.DEFAULT_START)
+        }
     }
 
     // Hudl bounced us to its login: the session is gone, so go back through Sign-in.
@@ -97,8 +108,10 @@ fun BrowseScreen(
                 val now = System.currentTimeMillis()
                 if (now - last > 3500) {
                     last = now
-                    snackbar.currentSnackbarData?.dismiss()
-                    snackbar.showSnackbar("Video found — ready to download")
+                    launch {
+                        snackbar.currentSnackbarData?.dismiss()
+                        snackbar.showSnackbar("Video found — ready to download")
+                    }
                 }
             }
         }

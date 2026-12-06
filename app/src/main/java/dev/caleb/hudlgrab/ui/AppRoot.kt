@@ -127,8 +127,9 @@ private fun AppNav(
             }
             MenuItem.COPY_STREAM -> {
                 val stream = BrowseRules.streamsForPage(StreamRepo.items.value, vm.web.url.value).firstOrNull()
+                    ?: StreamRepo.items.value.maxByOrNull { it.foundAt }
                 if (stream == null) {
-                    toast("No stream on this page yet")
+                    toast("No stream captured yet")
                 } else {
                     copyToClipboard(context, stream)
                     toast("Link copied")
