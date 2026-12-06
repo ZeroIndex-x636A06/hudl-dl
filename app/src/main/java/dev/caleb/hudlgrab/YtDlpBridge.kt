@@ -92,9 +92,12 @@ object YtDlpBridge {
                 1 -> files[0].moveTo(cacheDir).let { DownloadOutcome(it, mimeFor(it), request.title, ENGINE) }
                 // Best video-only + best audio-only: merge on-device (yt-dlp has no ffmpeg here).
                 else -> {
-                    onProgress(Progress("Finishing…", 99, "Merging video + audio"))
+                    onProgress(Progress("Converting", 0, "Merging video + audio", Stage.CONVERT))
                     val merged = File(cacheDir, "ytdlp_${System.currentTimeMillis()}.mp4")
-                    if (TsRemuxer.remux(files, merged)) {
+                    val ok = TsRemuxer.remux(files, merged) { pct ->
+                        onProgress(Progress("Converting", pct, "Merging video + audio", Stage.CONVERT))
+                    }
+                    if (ok) {
                         DownloadOutcome(merged, "video/mp4", request.title, ENGINE)
                     } else {
                         Log.w(TAG, "Could not merge yt-dlp formats ${files.map { it.name }}; keeping video only")

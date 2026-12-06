@@ -23,7 +23,11 @@ import javax.crypto.Cipher
 import javax.crypto.spec.IvParameterSpec
 import javax.crypto.spec.SecretKeySpec
 
-data class Progress(val phase: String, val percent: Int?, val detail: String)
+/** The three steps a download goes through; each one fills its own part of the progress bar. */
+enum class Stage { DOWNLOAD, CONVERT, SAVE }
+
+/** [percent] is progress through [stage] alone, 0-100. */
+data class Progress(val phase: String, val percent: Int?, val detail: String, val stage: Stage = Stage.DOWNLOAD)
 
 data class DownloadRequest(
     val url: String,
@@ -116,8 +120,11 @@ class HlsDownloader(
                 }
 
                 val outcome = if (audioFile != null) {
-                    onProgress(Progress("Finishing…", 99, "Merging video + audio"))
-                    if (TsRemuxer.remux(listOf(videoFile, audioFile), mp4Out)) {
+                    onProgress(Progress("Converting", 0, "Merging video + audio", Stage.CONVERT))
+                    val merged = TsRemuxer.remux(listOf(videoFile, audioFile), mp4Out) { pct ->
+                        onProgress(Progress("Converting", pct, "Merging video + audio", Stage.CONVERT))
+                    }
+                    if (merged) {
                         DownloadOutcome(mp4Out, "video/mp4", req.title, name)
                     } else {
                         Log.w(TAG, "Could not merge separate audio from $audioUrl; keeping video only")
@@ -150,8 +157,11 @@ class HlsDownloader(
         note: String? = null,
     ): DownloadOutcome {
         if (fmp4) {
-            onProgress(Progress("Finishing…", 99, "Remuxing to MP4"))
-            if (TsRemuxer.remux(videoFile, mp4Out)) {
+            onProgress(Progress("Converting", 0, "Converting to MP4", Stage.CONVERT))
+            val remuxed = TsRemuxer.remux(videoFile, mp4Out) { pct ->
+                onProgress(Progress("Converting", pct, "Converting to MP4", Stage.CONVERT))
+            }
+            if (remuxed) {
                 return DownloadOutcome(mp4Out, "video/mp4", title, name, note)
             }
         }

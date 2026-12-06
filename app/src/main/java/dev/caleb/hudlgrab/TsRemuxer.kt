@@ -18,7 +18,8 @@ object TsRemuxer {
     private const val MIN_BUFFER = 2 * 1024 * 1024
 
     /** Remux a single file (video-only, audio-only, or muxed) to MP4. */
-    fun remux(input: File, output: File): Boolean = remux(listOf(input), output)
+    fun remux(input: File, output: File, onProgress: ((Int) -> Unit)? = null): Boolean =
+        remux(listOf(input), output, onProgress)
 
     /**
      * Remux several inputs into one MP4. The first input contributes all of its
@@ -28,8 +29,11 @@ object TsRemuxer {
      * Each input's timestamps are rebased to start at zero. That's what the
      * platform TS extractor already does per file, and it keeps a TS video track
      * in sync with an fMP4 audio track whose `tfdt` is an absolute stream time.
+     *
+     * [onProgress] gets 0-100 about twice a second: from the track duration when the
+     * extractor knows it, else from the bytes read against the input size.
      */
-    fun remux(inputs: List<File>, output: File): Boolean {
+    fun remux(inputs: List<File>, output: File, onProgress: ((Int) -> Unit)? = null): Boolean {
         require(inputs.isNotEmpty()) { "No input files" }
         val extractors = ArrayList<MediaExtractor>(inputs.size)
         // (extractor index, extractor-local track) -> muxer track. Keys can't collide
@@ -43,6 +47,7 @@ object TsRemuxer {
         try {
             muxer = MediaMuxer(output.absolutePath, MediaMuxer.OutputFormat.MUXER_OUTPUT_MPEG_4)
             var bufferSize = MIN_BUFFER
+            var durationUs = 0L
             for ((index, input) in inputs.withIndex()) {
                 val extractor = MediaExtractor().apply { setDataSource(input.absolutePath) }
                 extractors += extractor
@@ -56,6 +61,9 @@ object TsRemuxer {
                     trackMap[index to track] = muxerTrack
                     if (mime == MediaFormat.MIMETYPE_AUDIO_AAC && format.containsKey(MediaFormat.KEY_SAMPLE_RATE)) {
                         aacRate[muxerTrack] = format.getInteger(MediaFormat.KEY_SAMPLE_RATE)
+                    }
+                    if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                        durationUs = maxOf(durationUs, format.getLong(MediaFormat.KEY_DURATION))
                     }
                     if (format.containsKey(MediaFormat.KEY_MAX_INPUT_SIZE)) {
                         bufferSize = maxOf(bufferSize, format.getInteger(MediaFormat.KEY_MAX_INPUT_SIZE))
@@ -75,6 +83,10 @@ object TsRemuxer {
             }
             val buffer = ByteBuffer.allocateDirect(bufferSize)
             val info = MediaCodec.BufferInfo()
+            val totalBytes = inputs.sumOf { it.length() }.coerceAtLeast(1L)
+            var bytesRead = 0L
+            var lastReport = 0L
+            var lastPercent = -1
             while (true) {
                 // Interleave: always write the earliest pending sample across all inputs.
                 var next = -1
@@ -87,11 +99,26 @@ object TsRemuxer {
                     }
                 }
                 if (next < 0) break
+                if (onProgress != null) {
+                    val now = System.currentTimeMillis()
+                    if (now - lastReport >= 500) {
+                        lastReport = now
+                        val fraction = if (durationUs > 0) nextTime.toDouble() / durationUs
+                        // Samples are ~97% of a TS file; the rest is packet headers.
+                        else bytesRead / (totalBytes * 0.97)
+                        val percent = (fraction * 100).toInt().coerceIn(0, 99)
+                        if (percent != lastPercent) {
+                            lastPercent = percent
+                            onProgress(percent)
+                        }
+                    }
+                }
 
                 val ex = extractors[next]
                 val muxerTrack = trackMap[next to ex.sampleTrackIndex]
                 if (muxerTrack != null) {
                     val size = ex.readSampleData(buffer, 0)
+                    if (size > 0) bytesRead += size
                     val pts = nextTime.coerceAtLeast(0L)
                     val rate = aacRate[muxerTrack]
                     if (size >= 0 && rate != null && isAdts(buffer, 0, size)) {

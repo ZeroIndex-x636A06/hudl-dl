@@ -17,6 +17,7 @@ sealed class DlState {
         val position: Int,
         val total: Int,
         val etaMs: Long?,
+        val stage: Stage = Stage.DOWNLOAD,
     ) : DlState()
 
     data class Done(
