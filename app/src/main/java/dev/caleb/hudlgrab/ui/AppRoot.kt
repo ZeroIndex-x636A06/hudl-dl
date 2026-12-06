@@ -23,15 +23,12 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.navigation.NavHostController
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
 import dev.caleb.hudlgrab.AppViewModel
-import dev.caleb.hudlgrab.DlState
-import dev.caleb.hudlgrab.DownloadBus
 import dev.caleb.hudlgrab.FoundStream
 import dev.caleb.hudlgrab.Prefs
 import dev.caleb.hudlgrab.R
@@ -43,8 +40,6 @@ import dev.caleb.hudlgrab.ui.home.HomeScreen
 import dev.caleb.hudlgrab.ui.signin.SignInScreen
 import dev.caleb.hudlgrab.ui.theme.Brand
 import dev.caleb.hudlgrab.web.BrowseRules
-import dev.caleb.hudlgrab.web.PasteAction
-import dev.caleb.hudlgrab.web.PasteRules
 import kotlinx.coroutines.flow.SharedFlow
 
 @Composable
@@ -105,18 +100,6 @@ private fun AppNav(
         pendingIntentUrl.collect { nav.navigate(Routes.browse(it)) { launchSingleTop = true } }
     }
 
-    // Done/Failed are one-shot. Home and Browse will draw them in Tasks 9 and 10; a toast does for now.
-    LaunchedEffect(Unit) {
-        DownloadBus.result.collect { result ->
-            when (result) {
-                is DlState.Done -> toast("Saved to ${result.path}")
-                is DlState.Failed -> toast("Download failed: ${result.message}")
-                is DlState.Running, null -> return@collect
-            }
-            DownloadBus.clearResult()
-        }
-    }
-
     val onMenu: (MenuItem) -> Unit = { item ->
         when (item) {
             MenuItem.CHECK_UPDATES -> {
@@ -161,13 +144,23 @@ private fun AppNav(
         composable(Routes.SIGNIN) { SignInScreen(vm, onSignedIn = { goHome() }) }
         composable(Routes.HOME) {
             HomeScreen(
+                vm = vm,
                 signedIn = signedIn,
                 onOpenHudl = {
                     if (signedIn) nav.navigate(Routes.browse()) else nav.navigate(Routes.SIGNIN)
                 },
-                onPasteLink = { pasteFromClipboard(context, vm, nav) },
+                onOpenUrl = { url ->
+                    if (signedIn) nav.navigate(Routes.browse(url)) else nav.navigate(Routes.SIGNIN)
+                },
+                onPlay = { key -> nav.navigate(Routes.player(key)) },
                 onMenu = onMenu,
             )
+        }
+        // Placeholder so a tap on a film does not crash; the real Player replaces it in a later task.
+        composable(Routes.PLAYER_PATTERN) {
+            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
+                androidx.compose.material3.Text("Player coming soon", color = Brand.muted)
+            }
         }
         composable(
             Routes.BROWSE_PATTERN,
@@ -188,27 +181,4 @@ private fun AppNav(
 private fun copyToClipboard(context: Context, stream: FoundStream) {
     context.getSystemService(ClipboardManager::class.java)
         ?.setPrimaryClip(ClipData.newPlainText("stream", stream.url))
-}
-
-/** Interim Paste link (Task 11 builds the sheet): act on the clipboard like the old Paste button. */
-private fun pasteFromClipboard(context: Context, vm: AppViewModel, nav: NavHostController) {
-    val clip = context.getSystemService(ClipboardManager::class.java)
-        ?.primaryClip?.takeIf { it.itemCount > 0 }
-        ?.getItemAt(0)?.coerceToText(context)?.toString()?.trim()
-    when (val action = PasteRules.parse(clip.orEmpty())) {
-        is PasteAction.Download -> {
-            val stream = FoundStream(
-                url = action.url,
-                kind = action.kind,
-                pageUrl = Prefs.DEFAULT_START,
-                pageTitle = "Pasted link",
-                source = "paste",
-            )
-            StreamRepo.add(stream)
-            vm.download(stream)
-            Toast.makeText(context, "Download started", Toast.LENGTH_SHORT).show()
-        }
-        is PasteAction.Open -> nav.navigate(Routes.browse(action.url))
-        PasteAction.Invalid -> Toast.makeText(context, "Copy a link first", Toast.LENGTH_SHORT).show()
-    }
 }
