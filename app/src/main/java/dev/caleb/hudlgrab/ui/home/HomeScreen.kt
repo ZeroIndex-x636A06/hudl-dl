@@ -129,7 +129,20 @@ fun HomeScreen(
     val consentLauncher = rememberLauncherForActivityResult(ActivityResultContracts.StartIntentSenderForResult()) { r ->
         val video = consentFor
         consentFor = null
-        if (video != null && r.resultCode == Activity.RESULT_OK) finishDelete(video)
+        if (video != null && r.resultCode == Activity.RESULT_OK) {
+            if (Build.VERSION.SDK_INT >= 30) {
+                finishDelete(video)
+            } else {
+                // API 29 consent only grants write access: retry the delete, then drop the marks.
+                scope.launch {
+                    when (val again = withContext(Dispatchers.IO) { vm.library.delete(context, video) }) {
+                        DeleteResult.Deleted -> finishDelete(video)
+                        is DeleteResult.Failed -> Toast.makeText(context, again.message, Toast.LENGTH_SHORT).show()
+                        is DeleteResult.NeedsConsent -> Toast.makeText(context, "Could not delete the video", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            }
+        }
     }
     val permissionLauncher = rememberLauncherForActivityResult(ActivityResultContracts.RequestMultiplePermissions()) {
         scope.launch { vm.library.refresh(); accessTick++ }
@@ -200,7 +213,10 @@ fun HomeScreen(
                             AppMenu(HOME_MENU, onMenu)
                         }
                         if (videos.isEmpty()) {
-                            EmptyBox(Modifier.padding(16.dp))
+                            Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                                older?.invoke()
+                                EmptyBox()
+                            }
                         } else {
                             LazyVerticalGrid(
                                 columns = GridCells.Fixed(2),

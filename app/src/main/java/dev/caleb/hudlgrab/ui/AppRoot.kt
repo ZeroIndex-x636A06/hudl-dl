@@ -17,6 +17,9 @@ import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -87,6 +90,8 @@ private fun AppNav(
     val context = LocalContext.current
     val nav = rememberNavController()
     val signedIn by vm.signedIn.collectAsStateWithLifecycle()
+    // A link opened from Paste while signed out: Browse opens it once sign-in succeeds.
+    var pendingUrl by rememberSaveable { mutableStateOf<String?>(null) }
 
     fun toast(text: String) = Toast.makeText(context, text, Toast.LENGTH_SHORT).show()
 
@@ -141,7 +146,13 @@ private fun AppNav(
         popEnterTransition = { EnterTransition.None },
         popExitTransition = { ExitTransition.None },
     ) {
-        composable(Routes.SIGNIN) { SignInScreen(vm, onSignedIn = { goHome() }) }
+        composable(Routes.SIGNIN) { SignInScreen(vm, onSignedIn = {
+                goHome()
+                pendingUrl?.let { url ->
+                    pendingUrl = null
+                    nav.navigate(Routes.browse(url))
+                }
+            }) }
         composable(Routes.HOME) {
             HomeScreen(
                 vm = vm,
@@ -150,7 +161,12 @@ private fun AppNav(
                     if (signedIn) nav.navigate(Routes.browse()) else nav.navigate(Routes.SIGNIN)
                 },
                 onOpenUrl = { url ->
-                    if (signedIn) nav.navigate(Routes.browse(url)) else nav.navigate(Routes.SIGNIN)
+                    if (signedIn) {
+                        nav.navigate(Routes.browse(url))
+                    } else {
+                        pendingUrl = url
+                        nav.navigate(Routes.SIGNIN)
+                    }
                 },
                 onPlay = { key -> nav.navigate(Routes.player(key)) },
                 onMenu = onMenu,
