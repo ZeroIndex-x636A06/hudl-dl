@@ -250,7 +250,7 @@ class AppDialogs(private val activity: AppCompatActivity, private val prefs: Pre
                         "If Hudl changes something and the fast engine can't finish, the " +
                         "embedded yt-dlp takes over automatically. It updates itself from " +
                         "PyPI in the background.\n\n" +
-                        "The copy button gives you the signed manifest URL if you'd rather use " +
+                        "\"Copy stream link\" (in the menu and the stream chooser) gives you the signed manifest URL if you'd rather use " +
                         "yt-dlp on a computer.\n\n" +
                         "App version ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE})\n" +
                         "yt-dlp ${ytdlp ?: "unavailable"}",

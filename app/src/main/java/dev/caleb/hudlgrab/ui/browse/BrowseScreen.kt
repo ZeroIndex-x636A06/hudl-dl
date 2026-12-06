@@ -23,6 +23,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
 import androidx.compose.material3.Text
@@ -172,7 +173,9 @@ fun BrowseScreen(
         }
         Box(Modifier.weight(1f).fillMaxWidth()) {
             WebHost(web, Modifier.fillMaxSize())
-            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(12.dp))
+            SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).padding(12.dp)) {
+                Snackbar(it, containerColor = Brand.surfaceHi, contentColor = Brand.text, actionColor = Brand.accent)
+            }
         }
         DownloadDock(vm, onPlay)
         BrowseBottomBar(bar) {

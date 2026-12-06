@@ -270,7 +270,7 @@ fun HomeScreen(
                 }
             }
         }
-        Box(Modifier.navigationBarsPadding()) { DownloadDock(vm, onPlay) }
+        Box(Modifier.background(Brand.surface).navigationBarsPadding()) { DownloadDock(vm, onPlay) }
     }
 
     confirmDelete?.let { v ->

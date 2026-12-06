@@ -63,7 +63,22 @@ class LibraryRepository(
 
     fun find(key: String): LibraryVideo? = _videos.value.firstOrNull { it.key == key }
 
-    fun keyFor(uri: Uri): String? = _videos.value.firstOrNull { it.uri == uri }?.key
+    /**
+     * Matches by media id: MediaSaver inserts under external_primary while the library lists under external,
+     * so the same row has two different URIs.
+     */
+    fun keyFor(uri: Uri): String? {
+        val id = mediaId(uri)
+        return _videos.value.firstOrNull { it.uri == uri || (id != null && mediaId(it.uri) == id) }?.key
+    }
+
+    /** [keyFor], refreshing the library once if a just-saved video isn't listed yet. */
+    suspend fun keyForRefreshing(uri: Uri): String? = keyFor(uri) ?: run {
+        refresh()
+        keyFor(uri)
+    }
+
+    private fun mediaId(uri: Uri): Long? = runCatching { ContentUris.parseId(uri) }.getOrNull()
 
     /** Marks are deleted by the caller after [DeleteResult.Deleted] or once consent succeeds. */
     fun delete(context: Context, video: LibraryVideo): DeleteResult {

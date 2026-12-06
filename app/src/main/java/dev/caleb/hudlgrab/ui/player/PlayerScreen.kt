@@ -13,7 +13,10 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.size
@@ -78,6 +81,7 @@ import dev.caleb.hudlgrab.player.Timeline
 import dev.caleb.hudlgrab.player.VideoSurface
 import dev.caleb.hudlgrab.ui.theme.Brand
 import android.widget.Toast
+import androidx.compose.material3.Snackbar
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -159,7 +163,7 @@ private fun PlayerBody(vm: AppViewModel, video: LibraryVideo, onBack: () -> Unit
             onEdit = { editingId = it.id },
             onCommitLabel = { m, label ->
                 if (editingId == m.id) editingId = null
-                if (label != m.label) scope.launch(Dispatchers.IO) { runCatching { store.rename(m.id, label) } }
+                if (label != m.label) vm.viewModelScope.launch(Dispatchers.IO) { runCatching { store.rename(m.id, label) } }
             },
             onDelete = { m, onFailed ->
                 scope.launch {
@@ -197,12 +201,15 @@ private fun PlayerBody(vm: AppViewModel, video: LibraryVideo, onBack: () -> Unit
     }
 
     Box(Modifier.fillMaxSize()) {
-        if (landscape) {
-            Landscape(controller, state, marks, video.title, onBack, toggleFullscreen, actions, editingId, onAddMark)
+        // Two-pane layout in landscape and on wide screens (unfolded foldables, tablets).
+        if (landscape || LocalConfiguration.current.screenWidthDp >= 600) {
+            Landscape(controller, state, marks, video.title, onBack, toggleFullscreen, actions, editingId, onAddMark, landscape)
         } else {
             Portrait(controller, state, marks, video.title, onBack, toggleFullscreen, actions, editingId, onAddMark)
         }
-        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp))
+        SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)) {
+            Snackbar(it, containerColor = Brand.surfaceHi, contentColor = Brand.text, actionColor = Brand.accent)
+        }
     }
 }
 
@@ -218,7 +225,12 @@ private fun Portrait(
     editingId: Long?,
     onAddMark: () -> Unit,
 ) {
-    Column(Modifier.fillMaxSize().background(Brand.ink).statusBarsPadding().navigationBarsPadding()) {
+    val listState = rememberLazyListState()
+    ScrollToEditing(listState, marks, editingId, 2)
+    // One scrolling list: player and controls first, then the marks, so the marks are always reachable.
+    LazyColumn(Modifier.fillMaxSize().background(Brand.ink).statusBarsPadding().navigationBarsPadding().imePadding(), state = listState) {
+      item(key = "player") {
+        Column {
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
             IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Brand.text) }
             Text(title, color = Brand.text, fontSize = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
@@ -235,7 +247,10 @@ private fun Portrait(
             Transport(c, Modifier.fillMaxWidth().padding(vertical = 10.dp), playing = state.playing, big = 72)
             Tools(c, state, landscape = false, onAddMark = onAddMark)
         }
-        MarksPanel(marks, state.positionMs, editingId, actions, Modifier.weight(1f).fillMaxWidth().padding(top = 8.dp))
+        }
+      }
+      item(key = "header") { Box(Modifier.padding(top = 8.dp)) { MarksHeader(marks.size, actions) } }
+      markItems(marks, state.positionMs, editingId, actions)
     }
 }
 
@@ -250,6 +265,7 @@ private fun Landscape(
     actions: MarkActions,
     editingId: Long?,
     onAddMark: () -> Unit,
+    landscape: Boolean,
 ) {
     var controlsVisible by remember { mutableStateOf(true) }
     var interactions by remember { mutableIntStateOf(0) }
@@ -259,7 +275,8 @@ private fun Landscape(
             controlsVisible = false
         }
     }
-    Row(Modifier.fillMaxSize().background(Brand.ink)) {
+    val bars = if (landscape) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()
+    Row(Modifier.fillMaxSize().background(Brand.ink).then(bars)) {
         Column(Modifier.weight(0.7f).fillMaxSize()) {
             Box(Modifier.weight(1f).fillMaxWidth()) {
                 VideoSurface(c.player, onScrub = { c.skip(it) }, onTap = { controlsVisible = !controlsVisible }, modifier = Modifier.fillMaxSize())
@@ -269,7 +286,10 @@ private fun Landscape(
                 ) {
                     IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Brand.text) }
                     Text(title, color = Brand.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onFullscreen) { Icon(Icons.Filled.FullscreenExit, "Exit fullscreen", tint = Brand.text) }
+                    IconButton(onClick = onFullscreen) {
+                        if (landscape) Icon(Icons.Filled.FullscreenExit, "Exit fullscreen", tint = Brand.text)
+                        else Icon(Icons.Filled.Fullscreen, "Fullscreen", tint = Brand.text)
+                    }
                 }
                 if (controlsVisible) Box(Modifier.align(Alignment.Center)) {
                     Transport(c, Modifier.widthIn(max = 420.dp), playing = state.playing, big = 64, dim = true, onInteract = { interactions++ })
@@ -290,7 +310,7 @@ private fun Landscape(
         }
         MarksPanel(
             marks, state.positionMs, editingId, actions,
-            Modifier.weight(0.3f).fillMaxSize().background(Brand.surface).statusBarsPadding().padding(top = 8.dp),
+            Modifier.weight(0.3f).fillMaxSize().background(Brand.surface).statusBarsPadding().imePadding().padding(top = 8.dp),
         )
     }
 }

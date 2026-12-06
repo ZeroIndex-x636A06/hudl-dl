@@ -33,6 +33,8 @@ import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -142,6 +144,7 @@ private fun QueueRow(queue: List<dev.caleb.hudlgrab.Waiting>) {
 @Composable
 private fun SavedCard(vm: AppViewModel, done: DlState.Done, onPlay: (String) -> Unit) {
     val context = LocalContext.current
+    val scope = rememberCoroutineScope()
     val uri = done.uri
     val folder = done.path.substringBeforeLast('/', done.path)
     Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -158,10 +161,12 @@ private fun SavedCard(vm: AppViewModel, done: DlState.Done, onPlay: (String) -> 
         if (uri != null) Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
                 onClick = {
-                    val key = vm.library.keyFor(uri)
-                    if (key != null) {
-                        onPlay(key)
-                    } else {
+                    scope.launch {
+                        val key = vm.library.keyForRefreshing(uri)
+                        if (key != null) {
+                            onPlay(key)
+                            return@launch
+                        }
                         val view = Intent(Intent.ACTION_VIEW).setDataAndType(uri, done.mime)
                             .addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION or Intent.FLAG_ACTIVITY_NEW_TASK)
                         try {

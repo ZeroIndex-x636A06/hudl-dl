@@ -8,9 +8,12 @@ import java.net.URI
 object BrowseRules {
     val VIDEO_PATH_PATTERNS = listOf("/video/", "/watch", "/events/", "/highlights/")
 
-    /** Streams captured on exactly this page (path, query and fragment), newest first. */
+    /** Sources whose pageUrl is only a download Referer, not a page that was browsed. */
+    private val NOT_BROWSED = setOf("paste", "intent")
+
+    /** Streams captured on exactly this page (path, query and fragment), newest first. Pasted and shared links never belong to a page. */
     fun streamsForPage(items: List<FoundStream>, currentUrl: String): List<FoundStream> =
-        items.filter { it.pageUrl == currentUrl }.sortedByDescending { it.foundAt }
+        items.filter { it.pageUrl == currentUrl && it.source !in NOT_BROWSED }.sortedByDescending { it.foundAt }
 
     fun looksLikeVideoPage(url: String): Boolean {
         val path = uriOf(url)?.path?.lowercase() ?: return false

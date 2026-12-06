@@ -10,7 +10,9 @@ import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -37,6 +39,16 @@ fun MarkLabelField(initial: String, onCommit: (String) -> Unit, modifier: Modifi
     val focusRequester = remember { FocusRequester() }
     val focusManager = LocalFocusManager.current
     val keyboard = LocalSoftwareKeyboardController.current
+    val latestCommit by rememberUpdatedState(onCommit)
+    // Leaving the screen without pressing Done must not lose what was typed.
+    DisposableEffect(Unit) {
+        onDispose {
+            if (!committed) {
+                committed = true
+                latestCommit(text.trim())
+            }
+        }
+    }
     LaunchedEffect(Unit) {
         focusRequester.requestFocus()
         keyboard?.show()
@@ -57,7 +69,7 @@ fun MarkLabelField(initial: String, onCommit: (String) -> Unit, modifier: Modifi
                     hadFocus = true
                 } else if (hadFocus && !committed) {
                     committed = true
-                    onCommit(text.trim())
+                    latestCommit(text.trim())
                 }
             },
         decorationBox = { inner ->

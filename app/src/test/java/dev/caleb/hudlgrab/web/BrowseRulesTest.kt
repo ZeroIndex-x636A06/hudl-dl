@@ -27,6 +27,14 @@ class BrowseRulesTest {
         assertTrue(BrowseRules.streamsForPage(listOf(older), "https://www.hudl.com/video/3/1/a?clip=2").isEmpty())
     }
 
+    @Test fun pastedAndSharedLinksNeverShowOnABrowsedPage() {
+        val home = "https://www.hudl.com/home"
+        val pasted = FoundStream(url = "https://cdn.example.com/p.m3u8", kind = StreamKind.HLS, pageUrl = home, pageTitle = "Pasted link", source = "paste")
+        val shared = pasted.copy(pageTitle = "Shared link", source = "intent")
+        assertTrue(BrowseRules.streamsForPage(listOf(pasted, shared), home).isEmpty())
+        assertTrue(BrowseRules.barState(listOf(pasted, shared), home, emptySet(), false) is BrowseBar.Idle)
+    }
+
     @Test fun looksLikeVideoPageUsesPathOnly() {
         assertTrue(BrowseRules.looksLikeVideoPage("https://www.hudl.com/video/3/1/a"))
         assertTrue(BrowseRules.looksLikeVideoPage("https://www.hudl.com/watch?v=1"))

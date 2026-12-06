@@ -42,5 +42,8 @@ class LibraryRepositoryTest {
         assertNotNull(ok.find(k))
         assertEquals(k, ok.keyFor(Uri.parse("content://media/external/video/media/1")))
         assertNull(ok.find("nope"))
+        // MediaSaver's external_primary URI is the same row as the library's external URI.
+        assertEquals(k, ok.keyFor(Uri.parse("content://media/external_primary/video/media/1")))
+        assertNull(ok.keyFor(Uri.parse("content://media/external_primary/video/media/2")))
     }
 }

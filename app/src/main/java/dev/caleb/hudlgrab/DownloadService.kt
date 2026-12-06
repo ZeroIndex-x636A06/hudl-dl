@@ -168,6 +168,7 @@ class DownloadService : Service() {
         val position = queue.position
         val total = queue.total
         fun notifTitle() = if (queue.total > 1) "Downloading ${queue.position} of ${queue.total} · $title" else title
+        DownloadBus.clearResult() // a Saved or Failed card ends when the next download starts
         DownloadBus.set(DlState.Running(title, "Preparing…", null, "", key, position, total, null))
         updateProgress(buildProgress(notifTitle(), "Preparing…", null, null))
         // LAZY so `job` is assigned before the body can reach finish(): a download
