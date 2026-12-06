@@ -95,8 +95,9 @@ class MainActivity : AppCompatActivity() {
                 )
                 StreamRepo.add(stream)
                 // Test hook: `adb shell am start ... --ez force_ytdlp true` skips the native engine.
+                val queued = DownloadBus.state.value != null
                 vm.download(stream, forceYtDlp = intent.getBooleanExtra("force_ytdlp", false))
-                toast("Download started — you can keep browsing.")
+                toast(if (queued) "Added to queue" else "Download started — you can keep browsing.")
             }
             is PasteAction.Open -> pendingUrls.tryEmit(action.url)
             PasteAction.Invalid -> Unit

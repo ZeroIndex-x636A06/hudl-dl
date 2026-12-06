@@ -9,6 +9,7 @@ import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -302,15 +303,24 @@ private fun Landscape(
                     Text(PlayerMath.formatTime(state.durationMs), color = Brand.muted, fontSize = 13.sp)
                 }
                 FineScrubStrip(state, marks, onScrub = c::seekTo)
-                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                    Tools(c, state, landscape = true, onAddMark = onAddMark, modifier = Modifier.weight(1f))
-                    SpeedChips(state.speed, c::setSpeed)
+                BoxWithConstraints(Modifier.fillMaxWidth()) {
+                    if (maxWidth >= 640.dp) {
+                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                            Tools(c, state, landscape = true, onAddMark = onAddMark, modifier = Modifier.weight(1f))
+                            SpeedChips(state.speed, c::setSpeed)
+                        }
+                    } else {
+                        Column(Modifier.fillMaxWidth()) {
+                            Tools(c, state, landscape = true, onAddMark = onAddMark)
+                            SpeedChips(state.speed, c::setSpeed)
+                        }
+                    }
                 }
             }
         }
         MarksPanel(
             marks, state.positionMs, editingId, actions,
-            Modifier.weight(0.3f).fillMaxSize().background(Brand.surface).statusBarsPadding().imePadding().padding(top = 8.dp),
+            Modifier.weight(0.3f).fillMaxSize().background(Brand.surface).then(if (landscape) Modifier.statusBarsPadding() else Modifier).imePadding().padding(top = 8.dp),
         )
     }
 }
@@ -432,7 +442,7 @@ private fun Tools(c: PlayerController, state: PlayerState, landscape: Boolean, o
             verticalAlignment = Alignment.CenterVertically,
         ) {
             Icon(Icons.Filled.Add, "Mark", tint = Color(0xFF131313))
-            Text(" Mark", color = Color(0xFF131313), fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
+            Text(" Mark", color = Color(0xFF131313), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -448,12 +458,12 @@ private fun ToolButton(icon: ImageVector, label: String, on: Boolean, row: Boole
     if (row) {
         Row(mod, verticalAlignment = Alignment.CenterVertically) {
             Icon(icon, null, tint = tint)
-            Text(" $label", color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium)
+            Text(" $label", color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
         }
     } else {
         Column(mod, horizontalAlignment = Alignment.CenterHorizontally) {
             Icon(icon, null, tint = tint)
-            Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+            Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
         }
     }
 }

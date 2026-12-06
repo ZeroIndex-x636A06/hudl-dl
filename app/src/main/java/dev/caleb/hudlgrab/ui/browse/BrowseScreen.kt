@@ -127,8 +127,9 @@ fun BrowseScreen(
     val bar = BrowseRules.barState(items, pageUrl, busy, running != null)
 
     fun startDownload(stream: FoundStream) {
+        val queued = running != null
         vm.download(stream)
-        Toast.makeText(context, "Download started — you can keep browsing.", Toast.LENGTH_SHORT).show()
+        Toast.makeText(context, if (queued) "Added to queue" else "Download started — you can keep browsing.", Toast.LENGTH_SHORT).show()
     }
 
     Column(Modifier.fillMaxSize().background(Brand.ink).imePadding()) {

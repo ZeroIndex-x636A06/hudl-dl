@@ -33,6 +33,7 @@ import androidx.compose.ui.platform.LocalViewConfiguration
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.ui.viewinterop.AndroidView
+import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.ui.PlayerView
 import dev.caleb.hudlgrab.R
@@ -116,6 +117,11 @@ fun VideoSurface(
             factory = { ctx ->
                 (LayoutInflater.from(ctx).inflate(R.layout.player_texture_view, null) as PlayerView).also {
                     it.player = player
+                    // A fresh surface stays black while paused; re-render the current frame.
+                    // Skip when ended: seeking there re-enters STATE_ENDED and would trigger the A-B loop-and-play.
+                    if (!player.isPlaying && player.playbackState != Player.STATE_ENDED) {
+                        player.seekTo(player.currentPosition)
+                    }
                 }
             },
             update = { it.player = player },
