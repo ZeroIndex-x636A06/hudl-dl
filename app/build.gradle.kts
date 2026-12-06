@@ -17,7 +17,7 @@ android {
         // Release builds pass -PappVersionName=1.2.3 (from the git tag). versionCode is
         // derived from it (1.2.3 -> 10203) so it always increases with the version,
         // unless -PappVersionCode overrides it.
-        val appVersionName = (project.findProperty("appVersionName") as String?) ?: "1.1.1"
+        val appVersionName = (project.findProperty("appVersionName") as String?) ?: "1.1.2"
         versionName = appVersionName
         versionCode = (project.findProperty("appVersionCode") as String?)?.toInt()
             ?: appVersionName.substringBefore('-').split('.')
