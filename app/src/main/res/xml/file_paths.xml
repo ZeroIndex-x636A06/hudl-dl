@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<paths>
+    <!-- Update APKs downloaded by UpdateService. -->
+    <cache-path
+        name="updates"
+        path="update/" />
+    <!-- Videos saved by MediaSaver.saveLegacy() on API 24-28. -->
+    <external-path
+        name="movies"
+        path="Movies/HudlGrab/" />
+    <external-path
+        name="downloads"
+        path="Download/HudlGrab/" />
+</paths>
