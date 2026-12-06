@@ -75,12 +75,14 @@ class HudlWebView(app: Application) {
     fun goBack() = webView.goBack()
 
     fun onResume() {
+        if (destroyed) return
         webView.onResume()
         handler.removeCallbacks(injectLoop)
         handler.post(injectLoop)
     }
 
     fun onPause() {
+        if (destroyed) return
         handler.removeCallbacks(injectLoop)
         webView.onPause()
     }
@@ -96,6 +98,7 @@ class HudlWebView(app: Application) {
 
     fun destroy() {
         destroyed = true
+        detach()
         handler.removeCallbacksAndMessages(null)
         runCatching { webView.destroy() }
     }
