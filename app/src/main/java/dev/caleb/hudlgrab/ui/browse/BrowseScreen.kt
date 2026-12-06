@@ -4,7 +4,9 @@ import android.content.ClipData
 import android.content.ClipboardManager
 import android.widget.Toast
 import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -15,11 +17,10 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.Lock
-import androidx.compose.material.icons.rounded.Refresh
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
@@ -37,7 +38,10 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.SpanStyle
 import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.withStyle
@@ -55,11 +59,13 @@ import dev.caleb.hudlgrab.ui.BROWSE_MENU
 import dev.caleb.hudlgrab.ui.MenuItem
 import dev.caleb.hudlgrab.ui.WebHost
 import dev.caleb.hudlgrab.ui.common.DownloadDock
+import dev.caleb.hudlgrab.ui.common.RoundIcons
 import dev.caleb.hudlgrab.ui.theme.Brand
 import dev.caleb.hudlgrab.web.BrowseRules
 import dev.caleb.hudlgrab.web.WebEvent
 import kotlinx.coroutines.launch
 
+@OptIn(ExperimentalFoundationApi::class)
 @Composable
 fun BrowseScreen(
     vm: AppViewModel,
@@ -71,6 +77,7 @@ fun BrowseScreen(
 ) {
     val web = vm.web
     val context = LocalContext.current
+    val haptics = LocalHapticFeedback.current
     val pageUrl by web.url.collectAsStateWithLifecycle()
     val progress by web.progress.collectAsStateWithLifecycle()
     val items by StreamRepo.items.collectAsStateWithLifecycle()
@@ -137,7 +144,19 @@ fun BrowseScreen(
             Modifier.background(Brand.surface).statusBarsPadding().padding(horizontal = 4.dp, vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            IconButton(onClick = onHome) { Icon(Icons.Rounded.Home, contentDescription = "Home", tint = Brand.text) }
+            // Tap: the app's Home. Long-press: Hudl's own homepage.
+            Box(
+                Modifier.size(48.dp).clip(CircleShape).combinedClickable(
+                    onClick = onHome,
+                    onLongClick = {
+                        haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+                        web.load(Prefs.DEFAULT_START)
+                    },
+                    onLongClickLabel = "Open Hudl's homepage",
+                    role = Role.Button,
+                ),
+                contentAlignment = Alignment.Center,
+            ) { Icon(RoundIcons.Home, contentDescription = "Home", tint = Brand.text) }
             Row(
                 Modifier.weight(1f).height(40.dp).clip(RoundedCornerShape(20.dp))
                     .background(Brand.surfaceHi).padding(horizontal = 14.dp),
@@ -158,7 +177,7 @@ fun BrowseScreen(
                     overflow = TextOverflow.Ellipsis,
                 )
             }
-            IconButton(onClick = { web.reload() }) { Icon(Icons.Rounded.Refresh, contentDescription = "Reload", tint = Brand.text) }
+            IconButton(onClick = { web.reload() }) { Icon(RoundIcons.Refresh, contentDescription = "Reload", tint = Brand.text) }
             AppMenu(BROWSE_MENU, onMenu)
         }
         Box(Modifier.fillMaxWidth().height(2.dp).background(Brand.stroke)) {

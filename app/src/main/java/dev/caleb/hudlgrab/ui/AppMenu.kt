@@ -1,8 +1,6 @@
 package dev.caleb.hudlgrab.ui
 
 import androidx.compose.foundation.layout.Box
-import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.rounded.MoreVert
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.Icon
@@ -13,6 +11,7 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import dev.caleb.hudlgrab.ui.common.RoundIcons
 import dev.caleb.hudlgrab.ui.theme.Brand
 
 enum class MenuItem(val label: String) {
@@ -41,7 +40,7 @@ val BROWSE_MENU: List<MenuItem> =
 fun AppMenu(items: List<MenuItem>, onPick: (MenuItem) -> Unit) {
     var open by remember { mutableStateOf(false) }
     Box {
-        IconButton(onClick = { open = true }) { Icon(Icons.Rounded.MoreVert, contentDescription = "Menu", tint = Brand.text) }
+        IconButton(onClick = { open = true }) { Icon(RoundIcons.MoreVert, contentDescription = "Menu", tint = Brand.text) }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
             items.forEach { item ->
                 DropdownMenuItem(
