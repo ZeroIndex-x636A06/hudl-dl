@@ -1,9 +1,11 @@
 package dev.caleb.hudlgrab.player
 
 import android.content.Context
+import androidx.annotation.OptIn
 import androidx.media3.common.MediaItem
 import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
+import androidx.media3.common.util.UnstableApi
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.exoplayer.SeekParameters
 import dev.caleb.hudlgrab.data.MarkStore
@@ -32,6 +34,7 @@ data class PlayerState(
  * Owns the ExoPlayer for one video. [scope] must outlive the composition (the ViewModel's scope),
  * so the final position save is not lost when the screen is disposed.
  */
+@OptIn(UnstableApi::class)
 class PlayerController(
     context: Context,
     private val video: LibraryVideo,

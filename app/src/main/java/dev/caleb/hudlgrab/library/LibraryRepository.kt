@@ -82,13 +82,12 @@ class LibraryRepository(
 
     /** Marks are deleted by the caller after [DeleteResult.Deleted] or once consent succeeds. */
     fun delete(context: Context, video: LibraryVideo): DeleteResult {
-        val sdk = Build.VERSION.SDK_INT
         return try {
             when {
-                sdk >= 30 -> DeleteResult.NeedsConsent(
+                Build.VERSION.SDK_INT >= 30 -> DeleteResult.NeedsConsent(
                     MediaStore.createDeleteRequest(context.contentResolver, listOf(video.uri)).intentSender
                 )
-                sdk == 29 -> try {
+                Build.VERSION.SDK_INT == 29 -> try {
                     if (context.contentResolver.delete(video.uri, null, null) > 0) DeleteResult.Deleted
                     else DeleteResult.Failed("Could not delete the video")
                 } catch (e: RecoverableSecurityException) {

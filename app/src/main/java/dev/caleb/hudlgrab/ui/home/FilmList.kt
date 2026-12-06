@@ -32,6 +32,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -42,7 +43,6 @@ import dev.caleb.hudlgrab.library.Thumbnails
 import dev.caleb.hudlgrab.ui.theme.Brand
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 
 internal fun formatClock(ms: Long): String {
     val s = ms / 1000
@@ -80,7 +80,8 @@ private fun Thumb(video: LibraryVideo, modifier: Modifier) {
 @Composable
 private fun Meta(video: LibraryVideo, marks: Int) {
     val context = LocalContext.current
-    val date = SimpleDateFormat("MMM d", Locale.getDefault()).format(Date(video.dateAddedMs))
+    val locale = LocalConfiguration.current.locales[0]
+    val date = SimpleDateFormat("MMM d", locale).format(Date(video.dateAddedMs))
     val parts = listOfNotNull(
         date,
         video.durationMs.takeIf { it > 0 }?.let(::formatClock),
