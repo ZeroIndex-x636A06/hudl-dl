@@ -209,6 +209,7 @@ class DownloadService : Service() {
             }
             var leftover: File? = null
             try {
+                sweepCache()
                 val net = buildNet(stream, url)
                 val request = DownloadRequest(
                     url = url,
@@ -249,6 +250,8 @@ class DownloadService : Service() {
                     engine.download(request, ::progress)
                 } catch (t: Throwable) {
                     if (t is CancellationException) throw t
+                    // yt-dlp needs the same space, and would only fail again after a long wait.
+                    if (DownloadErrors.isStorage(t)) throw t
                     Log.w(TAG, "Native ${engine.name} engine failed for $url", t)
                     progress(Progress("Native engine failed", null, "Trying yt-dlp fallback…"))
                     runYtDlp() ?: throw IOException(
@@ -324,17 +327,32 @@ class DownloadService : Service() {
                     return@launch
                 }
                 Log.w(TAG, "Download failed for $url", t)
-                val message = DownloadErrors.message(t, item.queued, sawData)
+                val error = DownloadErrors.describe(t, item.queued, sawData)
                 if (isCurrent()) {
                     DownloadBus.set(null)
-                    DownloadBus.setResult(DlState.Failed(title, message, stream))
+                    DownloadBus.setResult(DlState.Failed(title, error.message, stream, error.kind, error.details))
                 }
-                showFailure(title, message)
+                showFailure(title, error.message)
                 finish()
             }
         }
         job = launched
         launched.start()
+    }
+
+    /**
+     * Deletes partial files a crash or force-stop left behind; on a long film they can be gigabytes.
+     * Only one download runs at a time, so nothing here is still in use.
+     */
+    private fun sweepCache() {
+        val prefixes = listOf("hls_", "remux_", "direct_", "ytdlp_")
+        cacheDir.listFiles()?.forEach { f ->
+            if (f.isFile && (prefixes.any { f.name.startsWith(it) } || f.name.endsWith(".tags.tmp"))) {
+                val size = f.length()
+                if (f.delete()) Log.i(TAG, "Removed leftover ${f.name} (${Fmt.bytes(size)})")
+            }
+        }
+        File(cacheDir, "ytdlp").listFiles()?.forEach { it.deleteRecursively() }
     }
 
     private fun buildNet(stream: FoundStream, url: String): Net = NetFactory.forStream(stream, url)

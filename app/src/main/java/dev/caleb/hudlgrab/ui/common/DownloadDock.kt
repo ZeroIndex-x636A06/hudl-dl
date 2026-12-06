@@ -29,7 +29,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.OutlinedButton
-import androidx.compose.material3.Snackbar
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,6 +49,18 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import dev.caleb.hudlgrab.AppViewModel
+import android.content.ActivityNotFoundException
+import android.content.Context
+import android.os.Build
+import android.provider.Settings
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.text.selection.SelectionContainer
+import androidx.compose.material.icons.filled.ErrorOutline
+import androidx.compose.material.icons.filled.SdCardAlert
+import androidx.compose.ui.text.font.FontFamily
+import dev.caleb.hudlgrab.BuildConfig
+import dev.caleb.hudlgrab.ErrorKind
 import dev.caleb.hudlgrab.DlState
 import dev.caleb.hudlgrab.DownloadBus
 import dev.caleb.hudlgrab.DownloadService
@@ -241,29 +252,85 @@ private fun SavedCard(vm: AppViewModel, done: DlState.Done, onPlay: (String) -> 
 
 private val Color0B = androidx.compose.ui.graphics.Color(0xFF131313)
 
+/**
+ * The failure card: a plain-language reason in full, the fix that fits it, and the technical
+ * details one tap away (to copy when asking for help).
+ */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun FailureBar(vm: AppViewModel, failed: DlState.Failed) {
     val context = LocalContext.current
-    Snackbar(
-        shape = RoundedCornerShape(12.dp),
-        containerColor = Brand.surfaceHi,
-        contentColor = Brand.text,
-        action = {
-            Row {
-                TextButton(onClick = {
-                    DownloadBus.clearResult()
-                    vm.download(failed.stream)
-                }) { Text("Retry", color = Brand.accent) }
-                TextButton(onClick = {
-                    context.getSystemService(ClipboardManager::class.java)
-                        ?.setPrimaryClip(ClipData.newPlainText("stream", failed.stream.url))
-                    Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
-                    DownloadBus.clearResult()
-                }) { Text("Copy link", color = Brand.accent) }
-            }
-        },
-        dismissAction = {
+    var showDetails by remember(failed) { mutableStateOf(false) }
+    Column(
+        Modifier.fillMaxWidth().background(Brand.surfaceHi, RoundedCornerShape(14.dp))
+            .padding(start = 16.dp, end = 4.dp, top = 12.dp, bottom = 8.dp),
+        verticalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Icon(
+                if (failed.kind == ErrorKind.STORAGE) Icons.Filled.SdCardAlert else Icons.Filled.ErrorOutline,
+                null, tint = ErrorRed, modifier = Modifier.size(24.dp),
+            )
+            Text(
+                if (failed.kind == ErrorKind.STORAGE) "Not enough storage" else "Download failed",
+                Modifier.weight(1f).padding(horizontal = 10.dp),
+                color = Brand.text, fontSize = 17.sp, fontWeight = FontWeight.SemiBold,
+            )
             IconButton(onClick = { DownloadBus.clearResult() }) { Icon(Icons.Filled.Close, "Dismiss", tint = Brand.muted) }
-        },
-    ) { Text("Download failed: ${failed.message}", maxLines = 3, overflow = TextOverflow.Ellipsis) }
+        }
+        Text(failed.title, color = Brand.muted, fontSize = 14.sp, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.padding(end = 12.dp))
+        Text(failed.message, color = Brand.text, fontSize = 16.sp, lineHeight = 22.sp, modifier = Modifier.padding(end = 12.dp))
+        if (showDetails && failed.details.isNotBlank()) {
+            SelectionContainer {
+                Text(
+                    failed.details,
+                    Modifier.fillMaxWidth().padding(end = 12.dp).background(Brand.ink, RoundedCornerShape(8.dp)).padding(10.dp),
+                    color = Brand.muted, fontSize = 13.sp, fontFamily = FontFamily.Monospace,
+                )
+            }
+        }
+        FlowRow(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            if (failed.kind == ErrorKind.STORAGE) {
+                TextButton(onClick = { openStorageSettings(context) }) { Text("Free up space", color = Brand.accent, fontSize = 15.sp) }
+            }
+            TextButton(onClick = {
+                DownloadBus.clearResult()
+                vm.download(failed.stream)
+            }) { Text("Retry", color = Brand.accent, fontSize = 15.sp) }
+            TextButton(onClick = {
+                context.getSystemService(ClipboardManager::class.java)
+                    ?.setPrimaryClip(ClipData.newPlainText("stream", failed.stream.url))
+                Toast.makeText(context, "Link copied", Toast.LENGTH_SHORT).show()
+            }) { Text("Copy link", color = Brand.accent, fontSize = 15.sp) }
+            if (failed.details.isNotBlank()) {
+                TextButton(onClick = { showDetails = !showDetails }) {
+                    Text(if (showDetails) "Hide details" else "Details", color = Brand.accent, fontSize = 15.sp)
+                }
+            }
+            if (showDetails) {
+                TextButton(onClick = {
+                    val text = "Hudl-dl ${BuildConfig.VERSION_NAME} · Android ${Build.VERSION.RELEASE} · ${Build.MANUFACTURER} ${Build.MODEL}\n" +
+                        "${failed.message}\n\n${failed.details}"
+                    context.getSystemService(ClipboardManager::class.java)?.setPrimaryClip(ClipData.newPlainText("error", text))
+                    Toast.makeText(context, "Details copied", Toast.LENGTH_SHORT).show()
+                }) { Text("Copy details", color = Brand.accent, fontSize = 15.sp) }
+            }
+        }
+    }
+}
+
+private val ErrorRed = Color(0xFFFF6B6B)
+
+private fun openStorageSettings(context: Context) {
+    val intents = listOf(
+        Intent(Settings.ACTION_INTERNAL_STORAGE_SETTINGS),
+        Intent(Settings.ACTION_SETTINGS),
+    )
+    for (i in intents) {
+        try {
+            context.startActivity(i.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            return
+        } catch (_: ActivityNotFoundException) {
+        }
+    }
 }

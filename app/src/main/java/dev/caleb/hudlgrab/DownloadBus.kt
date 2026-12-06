@@ -33,6 +33,8 @@ sealed class DlState {
         override val title: String,
         val message: String,
         val stream: FoundStream,
+        val kind: ErrorKind = ErrorKind.OTHER,
+        val details: String = "",
     ) : DlState()
 }
 

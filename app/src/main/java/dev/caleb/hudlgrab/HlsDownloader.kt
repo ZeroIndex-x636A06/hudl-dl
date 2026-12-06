@@ -73,12 +73,14 @@ class HlsDownloader(
         withContext(Dispatchers.IO) {
             var mediaUrl = req.url
             var audioUrl: String? = null
+            var bandwidth = 0L
             val first = net.text(req.url)
             if (M3u8.isMaster(first)) {
                 val chosen = pickVariant(M3u8.parseMaster(first, req.url))
                     ?: throw IOException("This stream has no playable variants.")
                 mediaUrl = chosen.url
                 audioUrl = chosen.audioUrl
+                bandwidth = chosen.bandwidth
                 onProgress(Progress("Selected ${chosen.label}", 0, ""))
             }
 
@@ -92,6 +94,11 @@ class HlsDownloader(
             }
             val audio = audioUrl?.let { M3u8.parseMedia(net.text(it), it) }
                 ?.takeIf { it.segments.isNotEmpty() }
+
+            // BANDWIDTH is the peak rate, so this overestimates a little; better to warn early
+            // than to fail two hours in.
+            val seconds = video.segments.sumOf { it.duration }
+            StorageCheck.ensureRoomFor(cacheDir, (bandwidth / 8.0 * seconds).toLong())
 
             val stamp = System.currentTimeMillis()
             val videoFile = File(cacheDir, "hls_v_$stamp.${if (video.isFmp4) "mp4" else "ts"}")
@@ -288,6 +295,7 @@ class DirectDownloader(
                 val code = conn.responseCode
                 if (code !in 200..299) throw HttpStatusException(code, req.url)
                 val total = conn.contentLengthLong
+                StorageCheck.ensureRoomFor(cacheDir, total)
                 conn.inputStream.use { input ->
                     FileOutputStream(outFile).buffered(1 shl 20).use { out ->
                         val buf = ByteArray(256 * 1024)
