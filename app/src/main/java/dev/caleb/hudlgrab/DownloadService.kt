@@ -180,18 +180,21 @@ class DownloadService : Service() {
             var sawData = false
             fun isCurrent() = job === self.coroutineContext[Job]
             fun progress(p: Progress) {
-                if (!isCurrent()) return
-                val now = System.currentTimeMillis()
                 if ((p.percent ?: 0) > 0) sawData = true
-                val etaMs = eta.add(now, p.percent)
-                DownloadBus.set(
-                    DlState.Running(title, p.phase, p.percent, p.detail, key, queue.position, queue.total, etaMs),
-                )
-                // The system drops notification updates past ~5/s; per-segment ticks exceed that.
-                if (now - lastNotify >= 500 || p.percent != lastPercent) {
-                    lastNotify = now
-                    lastPercent = p.percent
-                    updateProgress(buildProgress(notifTitle(), p.phase, p.percent, p.detail))
+                // Queue and ETA state belong to the main thread: hop there, then re-check.
+                mainScope.launch {
+                    if (!isCurrent()) return@launch
+                    val now = System.currentTimeMillis()
+                    val etaMs = eta.add(now, p.percent)
+                    DownloadBus.set(
+                        DlState.Running(title, p.phase, p.percent, p.detail, key, queue.position, queue.total, etaMs),
+                    )
+                    // The system drops notification updates past ~5/s; per-segment ticks exceed that.
+                    if (now - lastNotify >= 500 || p.percent != lastPercent) {
+                        lastNotify = now
+                        lastPercent = p.percent
+                        updateProgress(buildProgress(notifTitle(), p.phase, p.percent, p.detail))
+                    }
                 }
             }
             fun finish() {
