@@ -21,3 +21,6 @@ __pycache__/
 .idea/
 *.iml
 .DS_Store
+
+# Local HLS test fixtures (see tools/dl.sh)
+tools/fixtures/

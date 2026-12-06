@@ -47,7 +47,8 @@ class Prefs(context: Context) {
         set(value) = sp.edit { putString(KEY_YTDLP_VERSION, value) }
 
     companion object {
-        const val DEFAULT_START = "https://www.hudl.com/events/teams/110342/6b149075a23e1a0aaeb1db25"
+        // Signed-in home feed; Hudl sends a signed-out user to login and then back here.
+        const val DEFAULT_START = "https://www.hudl.com/home"
         private const val KEY_START = "start_url"
         private const val KEY_INTRO = "intro_shown"
         private const val KEY_UPDATE_AT = "update_checked_at"
