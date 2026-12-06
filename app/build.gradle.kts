@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     id("com.chaquo.python")
@@ -42,11 +44,32 @@ android {
         targetCompatibility = JavaVersion.VERSION_17
     }
 
+    // Release signing reads a properties file kept outside the repo (storeFile, storePassword, keyAlias,
+    // keyPassword). Default: ~/.android/hudl-dl-release.properties; override with -PreleaseSigningProps=path.
+    // Without the file, release builds come out unsigned.
+    val signingProps = file(
+        (project.findProperty("releaseSigningProps") as String?)
+            ?: "${System.getProperty("user.home")}/.android/hudl-dl-release.properties",
+    )
+    val releaseSigning = if (signingProps.isFile) {
+        val p = Properties()
+        signingProps.inputStream().use { p.load(it) }
+        signingConfigs.create("release") {
+            storeFile = file(p.getProperty("storeFile"))
+            storePassword = p.getProperty("storePassword")
+            keyAlias = p.getProperty("keyAlias")
+            keyPassword = p.getProperty("keyPassword")
+        }
+    } else {
+        null
+    }
+
     buildTypes {
         debug {
             isMinifyEnabled = false
         }
         release {
+            signingConfig = releaseSigning
             isMinifyEnabled = false
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
