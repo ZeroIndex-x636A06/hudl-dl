@@ -158,12 +158,16 @@ private fun PlayerBody(vm: AppViewModel, video: LibraryVideo, onBack: () -> Unit
             onTap = { m -> if (m.endMs != null) controller.loopRange(m.startMs, m.endMs) else controller.seekTo(m.startMs) },
             onEdit = { editingId = it.id },
             onCommitLabel = { m, label ->
-                editingId = null
+                if (editingId == m.id) editingId = null
                 if (label != m.label) scope.launch(Dispatchers.IO) { runCatching { store.rename(m.id, label) } }
             },
-            onDelete = { m ->
+            onDelete = { m, onFailed ->
                 scope.launch {
-                    val deleted = withContext(Dispatchers.IO) { runCatching { store.delete(m.id) }.getOrNull() } ?: return@launch
+                    val deleted = withContext(Dispatchers.IO) { runCatching { store.delete(m.id) }.getOrNull() }
+                    if (deleted == null) {
+                        onFailed()
+                        return@launch
+                    }
                     snackbar.currentSnackbarData?.dismiss()
                     val result = snackbar.showSnackbar("Mark deleted", "Undo", duration = SnackbarDuration.Short)
                     if (result == SnackbarResult.ActionPerformed) {

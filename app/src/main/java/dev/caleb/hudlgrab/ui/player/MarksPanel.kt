@@ -23,10 +23,13 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.SwipeToDismissBox
+import androidx.compose.material3.SwipeToDismissBoxState
 import androidx.compose.material3.SwipeToDismissBoxValue
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberSwipeToDismissBoxState
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.rememberCoroutineScope
+import kotlinx.coroutines.launch
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -44,7 +47,8 @@ class MarkActions(
     val onTap: (Mark) -> Unit,
     val onEdit: (Mark) -> Unit,
     val onCommitLabel: (Mark, String) -> Unit,
-    val onDelete: (Mark) -> Unit,
+    /** [onFailed] is called when nothing was deleted, so the row can spring back. */
+    val onDelete: (Mark, onFailed: () -> Unit) -> Unit,
 )
 
 @Composable
@@ -77,13 +81,11 @@ fun MarksPanel(
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun MarkRow(mark: Mark, active: Boolean, editing: Boolean, actions: MarkActions) {
-    val dismiss = rememberSwipeToDismissBoxState(confirmValueChange = {
-        if (it == SwipeToDismissBoxValue.Settled) {
-            true
-        } else {
-            actions.onDelete(mark)
-            true
-        }
+    val scope = rememberCoroutineScope()
+    lateinit var dismiss: SwipeToDismissBoxState
+    dismiss = rememberSwipeToDismissBoxState(confirmValueChange = {
+        if (it != SwipeToDismissBoxValue.Settled) actions.onDelete(mark) { scope.launch { dismiss.reset() } }
+        true
     })
     SwipeToDismissBox(
         state = dismiss,
