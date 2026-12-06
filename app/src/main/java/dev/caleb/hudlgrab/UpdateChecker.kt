@@ -26,7 +26,7 @@ class UpdateChecker(private val prefs: Prefs) {
             connectTimeout = 15_000
             readTimeout = 20_000
             setRequestProperty("Accept", "application/vnd.github+json")
-            setRequestProperty("User-Agent", "HudlGrab/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("User-Agent", "Hudl-dl/${BuildConfig.VERSION_NAME}")
             prefs.updateToken?.takeIf { it.isNotBlank() }?.let {
                 setRequestProperty("Authorization", "Bearer $it")
             }

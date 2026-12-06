@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "HudlGrab"
+rootProject.name = "Hudl-dl"
 include(":app")

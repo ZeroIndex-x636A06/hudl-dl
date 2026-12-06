@@ -1,4 +1,4 @@
-"""yt-dlp integration for Hudl Grab.
+"""yt-dlp integration for Hudl-dl.
 
 The app ships a pip-installed copy of yt-dlp. Updates are downloaded as a pure
 Python wheel (``yt_dlp-...-py3-none-any.whl``) and prepended to ``sys.path`` so
@@ -193,9 +193,6 @@ def download(wheel_dir, url, out_dir, referer, headers_json, callback):
                 speed = d.get("speed")
                 if speed:
                     detail += "  •  " + _fmt(speed) + "/s"
-                fmt = (d.get("info_dict") or {}).get("format_id")
-                if fmt:
-                    detail = "[%s] %s" % (fmt, detail)
                 callback.on_progress(percent, detail)
             elif d.get("status") == "finished":
                 callback.on_progress(100, "Downloaded")

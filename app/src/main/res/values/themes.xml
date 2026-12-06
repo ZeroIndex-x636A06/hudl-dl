@@ -13,36 +13,5 @@
         <item name="android:navigationBarColor">@android:color/transparent</item>
         <item name="android:windowLightStatusBar">false</item>
         <item name="android:windowLightNavigationBar" tools:targetApi="27">false</item>
-        <item name="bottomSheetDialogTheme">@style/Theme.HudlGrab.Sheet</item>
-    </style>
-
-    <style name="Theme.HudlGrab.Sheet" parent="ThemeOverlay.Material3.BottomSheetDialog">
-        <item name="bottomSheetStyle">@style/Widget.Material3.BottomSheet</item>
-        <item name="android:navigationBarColor">@android:color/transparent</item>
-    </style>
-
-
-    <style name="PillOutline" parent="Widget.Material3.Button.OutlinedButton">
-        <item name="android:minHeight">40dp</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
-        <item name="android:textAllCaps">false</item>
-        <item name="cornerRadius">20dp</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:minWidth">0dp</item>
-        <item name="android:textColor">@color/text</item>
-        <item name="strokeColor">@color/stroke</item>
-    </style>
-
-    <style name="PillAccent" parent="Widget.Material3.Button">
-        <item name="android:minHeight">40dp</item>
-        <item name="android:insetTop">0dp</item>
-        <item name="android:insetBottom">0dp</item>
-        <item name="android:textAllCaps">false</item>
-        <item name="cornerRadius">20dp</item>
-        <item name="android:textSize">13sp</item>
-        <item name="android:minWidth">0dp</item>
-        <item name="backgroundTint">@color/accent</item>
-        <item name="android:textColor">#131313</item>
     </style>
 </resources>

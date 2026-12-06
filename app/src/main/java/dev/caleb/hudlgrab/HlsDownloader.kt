@@ -75,7 +75,7 @@ class HlsDownloader(
                     ?: throw IOException("This stream has no playable variants.")
                 mediaUrl = chosen.url
                 audioUrl = chosen.audioUrl
-                onProgress(Progress("Selected ${chosen.label}", 0, chosen.label))
+                onProgress(Progress("Selected ${chosen.label}", 0, ""))
             }
 
             val video = if (mediaUrl == req.url) {

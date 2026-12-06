@@ -98,7 +98,7 @@ class UpdateService : Service() {
     private suspend fun runUpdate(url: String, version: String, digest: String?, expectedSize: Long) {
         val dir = File(cacheDir, "update").apply { mkdirs() }
         val part = File(dir, "download.part")
-        val apk = File(dir, "hudlgrab-$version.apk")
+        val apk = File(dir, "hudl-dl-$version.apk")
         try {
             part.delete()
             val sha = MessageDigest.getInstance("SHA-256")
@@ -107,7 +107,7 @@ class UpdateService : Service() {
                 instanceFollowRedirects = true
                 connectTimeout = 20_000
                 readTimeout = 60_000
-                setRequestProperty("User-Agent", "HudlGrab/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "Hudl-dl/${BuildConfig.VERSION_NAME}")
                 setRequestProperty("Accept", "application/octet-stream")
                 setRequestProperty("Accept-Encoding", "identity")
             }
@@ -258,7 +258,7 @@ class UpdateService : Service() {
             if (total > 0) append(" / ").append(Fmt.bytes(total))
         }
         return NotificationCompat.Builder(this, CHANNEL_PROGRESS)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setOnlyAlertOnce(true)
@@ -283,7 +283,7 @@ class UpdateService : Service() {
 
     private fun showReady(file: File, version: String) {
         val notification = NotificationCompat.Builder(this, CHANNEL_READY)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Update $version ready")
             .setContentText("Tap to install")
             .setAutoCancel(true)

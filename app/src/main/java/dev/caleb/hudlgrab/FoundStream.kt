@@ -4,6 +4,7 @@ import android.os.Parcelable
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import dev.caleb.hudlgrab.web.BrowseRules
 import java.net.URI
 
 enum class StreamKind { HLS, MP4 }
@@ -101,6 +102,7 @@ object StreamRepo {
                     current[masterIdx] = current[masterIdx].copy(
                         foundAt = s.foundAt,
                         hits = current[masterIdx].hits + 1,
+                        pageTitle = betterTitle(current[masterIdx], s),
                     )
                     _items.value = current
                     return false
@@ -109,7 +111,7 @@ object StreamRepo {
         }
 
         val idx = current.indexOfFirst { keyOf(it.url) == key }
-        val merged = if (idx >= 0) s.copy(hits = current[idx].hits + 1) else s
+        val merged = if (idx >= 0) s.copy(hits = current[idx].hits + 1, pageTitle = betterTitle(current[idx], s)) else s
         if (idx >= 0) current.removeAt(idx)
         current.add(0, merged)
         while (current.size > 60) current.removeAt(current.size - 1)
@@ -124,16 +126,32 @@ object StreamRepo {
 
     private fun dirOf(url: String): String = url.substringBefore('?').substringBefore('#').substringBeforeLast('/', "")
 
+    /** A re-capture keeps the old title when it was caught on the same page and the new one is empty or generic. */
+    private fun betterTitle(old: FoundStream, new: FoundStream): String =
+        if (old.pageUrl == new.pageUrl && BrowseRules.cleanTitle(new.pageTitle) == null) old.pageTitle else new.pageTitle
+
+    /**
+     * The page's title arrived or changed after its streams were caught (Hudl requests the playlist
+     * before it sets the title): give that page's streams the new title. Generic titles are ignored.
+     */
+    fun retitle(pageUrl: String, title: String) = synchronized(lock) {
+        if (pageUrl.isBlank() || BrowseRules.cleanTitle(title) == null) return@synchronized
+        fun matches(it: FoundStream) = it.pageUrl == pageUrl && it.source !in BrowseRules.NOT_BROWSED && it.pageTitle != title
+        val current = _items.value
+        if (current.none(::matches)) return@synchronized
+        _items.value = current.map { if (matches(it)) it.copy(pageTitle = title) else it }
+    }
+
     fun clear() = synchronized(lock) { _items.value = emptyList() }
 
     fun remove(url: String) = synchronized(lock) {
         _items.value = _items.value.filterNot { it.url == url }
     }
 
-    private fun keyOf(u: String): String = runCatching {
-        val x = URI(u)
+    fun keyOf(url: String): String = runCatching {
+        val x = URI(url)
         "${x.host}${x.path}"
-    }.getOrDefault(u.substringBefore('?'))
+    }.getOrDefault(url.substringBefore('?'))
 
     private val MASTER_NAMES = setOf(
         "master.m3u8",

@@ -44,7 +44,7 @@ object MediaSaver {
         } else {
             MediaStore.Video.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
         }
-        val relPath = (if (toDownloads) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_MOVIES) + "/HudlGrab"
+        val relPath = (if (toDownloads) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_MOVIES) + "/" + SaveFolders.DIR_NAME
         val values = ContentValues().apply {
             put(MediaStore.MediaColumns.DISPLAY_NAME, name)
             put(MediaStore.MediaColumns.MIME_TYPE, mime)
@@ -68,7 +68,7 @@ object MediaSaver {
     @Suppress("DEPRECATION")
     private fun saveLegacy(context: Context, src: File, name: String, mime: String, toDownloads: Boolean): Saved {
         val base = if (toDownloads) Environment.DIRECTORY_DOWNLOADS else Environment.DIRECTORY_MOVIES
-        val dir = File(Environment.getExternalStoragePublicDirectory(base), "HudlGrab")
+        val dir = File(Environment.getExternalStoragePublicDirectory(base), SaveFolders.DIR_NAME)
         if (!dir.exists() && !dir.mkdirs()) throw IOException("Could not create ${dir.absolutePath}")
         var target = File(dir, name)
         if (target.exists()) {
