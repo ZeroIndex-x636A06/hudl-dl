@@ -179,6 +179,7 @@ class DownloadService : Service() {
             var lastNotify = 0L
             var lastPercent: Int? = -1
             var sawData = false
+            var etaStage = Stage.DOWNLOAD
             fun isCurrent() = job === self.coroutineContext[Job]
             fun progress(p: Progress) {
                 if ((p.percent ?: 0) > 0) sawData = true
@@ -186,9 +187,14 @@ class DownloadService : Service() {
                 mainScope.launch {
                     if (!isCurrent()) return@launch
                     val now = System.currentTimeMillis()
+                    // Each step runs at its own speed, so the estimate starts over with each one.
+                    if (p.stage != etaStage) {
+                        etaStage = p.stage
+                        eta.reset()
+                    }
                     val etaMs = eta.add(now, p.percent)
                     DownloadBus.set(
-                        DlState.Running(title, p.phase, p.percent, p.detail, key, queue.position, queue.total, etaMs),
+                        DlState.Running(title, p.phase, p.percent, p.detail, key, queue.position, queue.total, etaMs, p.stage),
                     )
                     // The system drops notification updates past ~5/s; per-segment ticks exceed that.
                     if (now - lastNotify >= 500 || p.percent != lastPercent) {
@@ -260,11 +266,14 @@ class DownloadService : Service() {
                 // no ffmpeg to remux with, so trust the content over the extension.
                 if (mime != "video/mp2t" && looksLikeTs(file)) mime = "video/mp2t"
                 if (mime == "video/mp2t") {
-                    progress(Progress("Finishing…", 99, "Remuxing to MP4"))
+                    progress(Progress("Converting", 0, "Converting to MP4", Stage.CONVERT))
                     // Never derive this from the input's name: TS bytes in a ".mp4" file
                     // would make input and output the same path.
                     val mp4 = File(cacheDir, "remux_${System.currentTimeMillis()}.mp4")
-                    if (TsRemuxer.remux(file, mp4)) {
+                    val remuxed = TsRemuxer.remux(file, mp4) { pct ->
+                        progress(Progress("Converting", pct, "Converting to MP4", Stage.CONVERT))
+                    }
+                    if (remuxed) {
                         file.delete()
                         file = mp4
                         leftover = mp4
@@ -273,7 +282,7 @@ class DownloadService : Service() {
                     // else: saved as .ts to Downloads; still playable in VLC/MX.
                 }
                 if (mime == "video/mp4") {
-                    progress(Progress("Finishing…", 99, "Writing title metadata"))
+                    progress(Progress("Saving", 0, "Writing the title", Stage.SAVE))
                     val tagged = Mp4Metadata.write(
                         file,
                         Mp4Metadata.Tags(
@@ -294,7 +303,9 @@ class DownloadService : Service() {
                     baseName = title,
                     mime = mime,
                     toDownloads = mime == "video/mp2t",
-                )
+                ) { pct ->
+                    progress(Progress("Saving", pct, "Saving to your phone", Stage.SAVE))
+                }
                 file.delete()
 
                 if (isCurrent()) {

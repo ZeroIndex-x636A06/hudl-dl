@@ -46,12 +46,19 @@ object PlayerMath {
         marks.firstOrNull { it.endMs != null && positionMs >= it.startMs && positionMs <= it.endMs }
             ?: marks.lastOrNull { it.endMs == null && it.startMs <= positionMs && positionMs - it.startMs <= 2_000 }
 
-    fun scrubMs(dxDp: Float): Long = (dxDp * 10f).roundToLong()
+    /** One-finger drag on the video: 18 ms of film per dp, so a full phone-width swipe is ~7 s. */
+    fun scrubMs(dxDp: Float): Long = (dxDp * 18f).roundToLong()
 
-    fun fineWindow(positionMs: Long, durationMs: Long, windowMs: Long = 180_000): LongRange {
-        if (durationMs <= windowMs) return 0L..maxOf(durationMs, 0L)
-        val start = (positionMs - windowMs / 2).coerceIn(0L, durationMs - windowMs)
-        return start..(start + windowMs)
+    /**
+     * The fixed page of the fine strip holding the playhead: 0:00-3:00, 3:00-6:00, ...
+     * The playhead walks left to right across a page, then the next page starts.
+     * The last page keeps the full width (past the end is drawn empty), so the scale never changes.
+     */
+    fun finePage(positionMs: Long, durationMs: Long, pageMs: Long = 180_000): LongRange {
+        if (durationMs <= pageMs) return 0L..maxOf(durationMs, 0L)
+        var start = positionMs.coerceIn(0L, durationMs) / pageMs * pageMs
+        if (start >= durationMs) start -= pageMs
+        return start..(start + pageMs)
     }
 
     fun formatTime(ms: Long): String {

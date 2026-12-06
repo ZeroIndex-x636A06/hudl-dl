@@ -43,6 +43,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -52,6 +53,7 @@ import dev.caleb.hudlgrab.AppViewModel
 import dev.caleb.hudlgrab.DlState
 import dev.caleb.hudlgrab.DownloadBus
 import dev.caleb.hudlgrab.DownloadService
+import dev.caleb.hudlgrab.Stage
 import dev.caleb.hudlgrab.formatEta
 import dev.caleb.hudlgrab.ui.theme.Brand
 
@@ -93,22 +95,65 @@ private fun RunningCard(r: DlState.Running) {
             )
             TextButton(onClick = { DownloadService.cancelCurrent(context) }) { Text("Cancel", color = Brand.accent) }
         }
+        StageBar(r.stage, r.percent)
         val pct = r.percent
-        if (pct == null) {
-            LinearProgressIndicator(Modifier.fillMaxWidth(), color = Brand.accent, trackColor = Brand.stroke)
-        } else {
-            LinearProgressIndicator(
-                progress = { pct / 100f },
-                modifier = Modifier.fillMaxWidth(),
-                color = Brand.accent,
-                trackColor = Brand.stroke,
-                drawStopIndicator = {},
-            )
-        }
-        val line = listOfNotNull(pct?.let { "$it%" }, r.detail.takeIf { it.isNotBlank() }).joinToString("  ")
-        if (line.isNotEmpty()) Text(line, color = Brand.text, fontSize = 13.sp)
+        val step = "Step ${r.stage.ordinal + 1} of 3"
+        val line = listOfNotNull(step, r.detail.takeIf { it.isNotBlank() }, pct?.let { "$it%" }).joinToString(" · ")
+        Text(line, color = Brand.text, fontSize = 13.sp)
         r.etaMs?.let { Text(formatEta(it), color = Brand.muted, fontSize = 13.sp) }
         Text("Keep browsing — the download continues in the background.", color = Brand.muted, fontSize = 12.sp)
+    }
+}
+
+private val StageColors = mapOf(
+    Stage.DOWNLOAD to Brand.accent,
+    Stage.CONVERT to Color(0xFF5AB8FF),
+    Stage.SAVE to Color(0xFF4CD08A),
+)
+private val StageLabels = mapOf(Stage.DOWNLOAD to "Download", Stage.CONVERT to "Convert", Stage.SAVE to "Save")
+// Share of the bar each step gets, roughly how long it takes on a big film.
+private val StageWeights = mapOf(Stage.DOWNLOAD to 0.6f, Stage.CONVERT to 0.25f, Stage.SAVE to 0.15f)
+
+/**
+ * One bar in three colored parts: download, convert to MP4, save. Earlier steps show full (a step
+ * that wasn't needed, like converting a file that is already MP4, counts as done), later ones empty.
+ */
+@Composable
+private fun StageBar(stage: Stage, percent: Int?) {
+    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (s in Stage.entries) {
+                val color = StageColors.getValue(s)
+                val mod = Modifier.weight(StageWeights.getValue(s)).height(6.dp)
+                when {
+                    s.ordinal < stage.ordinal -> Box(mod.background(color, RoundedCornerShape(3.dp)))
+                    s.ordinal > stage.ordinal -> Box(mod.background(Brand.stroke, RoundedCornerShape(3.dp)))
+                    percent == null -> LinearProgressIndicator(mod, color = color, trackColor = Brand.stroke)
+                    else -> Box(mod.background(Brand.stroke, RoundedCornerShape(3.dp))) {
+                        Box(
+                            Modifier.fillMaxWidth(percent.coerceIn(0, 100) / 100f).height(6.dp)
+                                .background(color, RoundedCornerShape(3.dp)),
+                        )
+                    }
+                }
+            }
+        }
+        Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+            for (s in Stage.entries) {
+                val active = s == stage
+                Row(Modifier.weight(StageWeights.getValue(s)), verticalAlignment = Alignment.CenterVertically) {
+                    Box(Modifier.size(8.dp).background(StageColors.getValue(s), CircleShape))
+                    Text(
+                        " " + StageLabels.getValue(s),
+                        color = if (active) Brand.text else Brand.muted,
+                        fontSize = 12.sp,
+                        fontWeight = if (active) FontWeight.SemiBold else FontWeight.Normal,
+                        maxLines = 1,
+                        softWrap = false,
+                    )
+                }
+            }
+        }
     }
 }
 

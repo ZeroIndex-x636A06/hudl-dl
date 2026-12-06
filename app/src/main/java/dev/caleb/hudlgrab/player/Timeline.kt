@@ -41,7 +41,7 @@ fun Timeline(state: PlayerState, marks: List<Mark>, onSeek: (Long) -> Unit, modi
     Canvas(
         modifier
             .fillMaxWidth()
-            .height(32.dp)
+            .height(40.dp)
             .pointerInput(duration) { detectTapGestures { seekAt(it.x, size.width.toFloat()) } }
             .pointerInput(duration) {
                 detectDragGestures { change, _ ->
@@ -80,10 +80,14 @@ fun Timeline(state: PlayerState, marks: List<Mark>, onSeek: (Long) -> Unit, modi
     }
 }
 
-/** A three-minute window around the playhead. Drag across it to roll the film back and forth. */
+/**
+ * A close-up of the current three-minute page of the film (0:00-3:00, 3:00-6:00, ...), with marks,
+ * plays and the A·B range drawn large. The playhead walks across the page and the next page starts
+ * when it runs out. Tap or drag on it to move within the page.
+ */
 @Composable
 fun FineScrubStrip(state: PlayerState, marks: List<Mark>, onScrub: (Long) -> Unit, modifier: Modifier = Modifier) {
-    val live = PlayerMath.fineWindow(state.positionMs, state.durationMs)
+    val live = PlayerMath.finePage(state.positionMs, state.durationMs)
     // Frozen while a finger is down so the strip does not slide under it.
     var frozen by remember { mutableStateOf<LongRange?>(null) }
     val window = frozen ?: live
@@ -95,7 +99,8 @@ fun FineScrubStrip(state: PlayerState, marks: List<Mark>, onScrub: (Long) -> Uni
     fun at(x: Float, width: Float): Long {
         val w = windowNow
         val sp = (w.last - w.first).coerceAtLeast(1)
-        return w.first + (x / width * sp).toLong().coerceIn(0, sp)
+        val end = minOf(w.last, stateNow.durationMs.coerceAtLeast(w.first))
+        return (w.first + (x / width * sp).toLong()).coerceIn(w.first, end)
     }
 
     androidx.compose.foundation.layout.Column(modifier) {
@@ -109,7 +114,7 @@ fun FineScrubStrip(state: PlayerState, marks: List<Mark>, onScrub: (Long) -> Uni
                 }
                 .pointerInput(Unit) {
                     detectDragGestures(
-                        onDragStart = { frozen = PlayerMath.fineWindow(stateNow.positionMs, stateNow.durationMs) },
+                        onDragStart = { frozen = PlayerMath.finePage(stateNow.positionMs, stateNow.durationMs) },
                         onDragEnd = { frozen = null },
                         onDragCancel = { frozen = null },
                     ) { change, _ ->
@@ -120,6 +125,11 @@ fun FineScrubStrip(state: PlayerState, marks: List<Mark>, onScrub: (Long) -> Uni
         ) {
             val w = size.width
             fun x(ms: Long) = (ms - window.first).toFloat() / span * w
+            // The last page runs past the end of the film: dim the part with no video.
+            if (state.durationMs in window.first until window.last) {
+                val xe = x(state.durationMs)
+                drawRect(Color(0x99000000), Offset(xe, 0f), Size(w - xe, size.height))
+            }
             for (m in marks) {
                 val end = m.endMs
                 if (end != null && end >= window.first && m.startMs <= window.last) {
@@ -146,9 +156,15 @@ fun FineScrubStrip(state: PlayerState, marks: List<Mark>, onScrub: (Long) -> Uni
             drawCircle(Brand.text, 6.dp.toPx(), Offset(px, size.height / 2))
         }
         Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp, vertical = 2.dp)) {
+            val pageMs = 180_000L
             Text(PlayerMath.formatTime(window.first), color = Brand.muted, fontSize = 11.sp)
-            Box(Modifier.weight(1f))
-            Text(PlayerMath.formatTime(window.last), color = Brand.muted, fontSize = 11.sp)
+            Box(Modifier.weight(1f), contentAlignment = androidx.compose.ui.Alignment.Center) {
+                if (state.durationMs > pageMs) {
+                    val pages = (state.durationMs + pageMs - 1) / pageMs
+                    Text("Close-up ${window.first / pageMs + 1} of $pages", color = Brand.muted, fontSize = 11.sp)
+                }
+            }
+            Text(PlayerMath.formatTime(minOf(window.last, maxOf(state.durationMs, window.first))), color = Brand.muted, fontSize = 11.sp)
         }
     }
 }

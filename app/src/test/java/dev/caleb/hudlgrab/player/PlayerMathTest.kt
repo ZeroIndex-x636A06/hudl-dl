@@ -34,10 +34,13 @@ class PlayerMathTest {
     }
 
     @Test fun scrubWindowFormat() {
-        assertEquals(1_000L, PlayerMath.scrubMs(100f))
-        assertEquals(0L..180_000L, PlayerMath.fineWindow(10_000, 3_600_000))
-        assertEquals(3_420_000L..3_600_000L, PlayerMath.fineWindow(3_599_000, 3_600_000))
-        assertEquals(0L..60_000L, PlayerMath.fineWindow(30_000, 60_000))
+        assertEquals(1_800L, PlayerMath.scrubMs(100f))
+        assertEquals(0L..180_000L, PlayerMath.finePage(10_000, 3_600_000))
+        assertEquals(0L..180_000L, PlayerMath.finePage(179_999, 3_600_000))
+        assertEquals(180_000L..360_000L, PlayerMath.finePage(180_000, 3_600_000))
+        assertEquals(3_420_000L..3_600_000L, PlayerMath.finePage(3_600_000, 3_600_000))
+        assertEquals(360_000L..540_000L, PlayerMath.finePage(400_000, 400_000))
+        assertEquals(0L..60_000L, PlayerMath.finePage(30_000, 60_000))
         assertEquals("2:30", PlayerMath.formatTime(150_000)); assertEquals("1:12:45", PlayerMath.formatTime(4_365_000))
     }
 }

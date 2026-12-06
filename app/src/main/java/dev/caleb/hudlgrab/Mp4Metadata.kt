@@ -8,9 +8,9 @@ import java.io.RandomAccessFile
  * Writes iTunes-style metadata (title/artist/date/comment/description) into an MP4
  * by inserting a `udta/meta/ilst` atom into `moov`. Pure Kotlin, no ffmpeg.
  *
- * When `moov` sits before `mdat` (common with HLS fMP4 init segments), growing it
- * shifts the media payload, so every `stco`/`co64` chunk offset is adjusted by the
- * same delta. Files with no sample tables (fragmented MP4) simply skip that step.
+ * The media payload is never moved (see [write]). In the rare fallback where the file
+ * is copied and `moov` sits before `mdat`, every `stco`/`co64` chunk offset is shifted
+ * by the growth.
  */
 object Mp4Metadata {
 
@@ -26,13 +26,23 @@ object Mp4Metadata {
 
     private class Box(val offset: Int, val size: Int, val type: String)
 
+    /** A top-level box. Offsets are Long: films run past 2 GB. */
+    private class TopBox(val offset: Long, val size: Long, val type: String, val toEof: Boolean)
+
+    /**
+     * Rewrites only `moov`, never the media, so a 6 GB film takes milliseconds:
+     * - `moov` last (what MediaMuxer writes): overwrite it in place;
+     * - `moov` elsewhere: append the new one and turn the old one into a `free` box.
+     * Neither moves `mdat`, so chunk offsets stay valid. Only a file whose other box
+     * runs to the end of the file (size 0) still needs the full copy.
+     */
     fun write(file: File, tags: Tags): Boolean {
-        val raf = RandomAccessFile(file, "r")
+        val raf = RandomAccessFile(file, "rw")
         try {
             val length = raf.length()
             if (length < 16) return false
 
-            val top = ArrayList<Box>()
+            val top = ArrayList<TopBox>()
             var p = 0L
             while (p + 8 <= length) {
                 raf.seek(p)
@@ -41,14 +51,15 @@ object Mp4Metadata {
                 raf.readFully(typeBytes)
                 val type = String(typeBytes, Charsets.ISO_8859_1)
                 var header = 8L
+                val toEof = size == 0L
                 if (size == 1L) {
                     size = raf.readLong()
                     header = 16L
-                } else if (size == 0L) {
+                } else if (toEof) {
                     size = length - p
                 }
                 if (size < header || p + size > length) break
-                top.add(Box(p.toInt(), size.toInt(), type))
+                top.add(TopBox(p, size, type, toEof))
                 p += size
             }
 
@@ -56,29 +67,39 @@ object Mp4Metadata {
             if (moov.size <= 0 || moov.size > 64 * 1024 * 1024) return false
             val mdat = top.firstOrNull { it.type == "mdat" }
 
-            val moovBytes = ByteArray(moov.size)
-            raf.seek(moov.offset.toLong())
+            val moovBytes = ByteArray(moov.size.toInt())
+            raf.seek(moov.offset)
             raf.readFully(moovBytes)
 
             val newMoov = addMetadata(moovBytes, tags) ?: return false
-            if (newMoov.size == moovBytes.size) {
-                // Nothing new to write (all tags already present and identical).
-                raf.seek(moov.offset.toLong())
+            val moovEnd = moov.offset + moov.size
+
+            if (moovEnd == length) {
+                raf.seek(moov.offset)
                 raf.write(newMoov)
+                raf.setLength(moov.offset + newMoov.size)
+                return true
+            }
+            if (top.none { it !== moov && it.toEof }) {
+                // New moov first, then retire the old one, so a crash between the two
+                // leaves a file that still plays.
+                raf.seek(length)
+                raf.write(newMoov)
+                raf.seek(moov.offset + 4)
+                raf.write("free".toByteArray(Charsets.ISO_8859_1))
                 return true
             }
 
             val delta = (newMoov.size - moovBytes.size).toLong()
-            val moovBeforeMdat = mdat != null && moov.offset < mdat.offset
-            if (moovBeforeMdat && delta != 0L) {
+            if (mdat != null && moov.offset < mdat.offset && delta != 0L) {
                 adjustChunkOffsets(newMoov, delta)
             }
 
             val tmp = File(file.parentFile, file.name + ".tags.tmp")
             FileOutputStream(tmp).buffered(1 shl 20).use { out ->
-                copyRange(raf, out, 0, moov.offset.toLong())
+                copyRange(raf, out, 0, moov.offset)
                 out.write(newMoov)
-                copyRange(raf, out, moov.offset.toLong() + moov.size, length)
+                copyRange(raf, out, moovEnd, length)
             }
             raf.close()
 

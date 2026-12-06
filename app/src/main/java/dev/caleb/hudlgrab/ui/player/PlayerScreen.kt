@@ -5,11 +5,21 @@ import android.content.Context
 import android.content.ContextWrapper
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.view.OrientationEventListener
+import androidx.activity.compose.BackHandler
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.displayCutout
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
@@ -126,13 +136,23 @@ private fun PlayerBody(vm: AppViewModel, video: LibraryVideo, onBack: () -> Unit
         value = withContext(Dispatchers.IO) { runCatching { vm.store.marks(video.key) }.getOrDefault(emptyList()) }
     }
 
-    val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+    val config = LocalConfiguration.current
+    val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+    // Phones (and a folded foldable's cover screen) go fullscreen by turning sideways. Larger
+    // screens keep their orientation and only hide the system bars.
+    val isPhone = config.smallestScreenWidthDp < 600
+    // Tablets and laptops have room for the video beside the marks list.
+    val wide = config.screenWidthDp >= 600 && config.screenWidthDp > config.screenHeightDp * 1.25f
+    // A sideways phone, or a sideways near-square screen (an unfolded foldable), opens fullscreen.
+    // On a larger screen the exit button drops back to the stacked layout until the next rotation.
+    var fullscreen by rememberSaveable(landscape) { mutableStateOf(!isPhone && landscape && !wide) }
+    val immersive = fullscreen || (isPhone && landscape)
     val activity = context.findActivity()
     val view = LocalView.current
-    LaunchedEffect(landscape) {
+    LaunchedEffect(immersive) {
         val window = activity?.window ?: return@LaunchedEffect
         val c = WindowCompat.getInsetsController(window, view)
-        if (landscape) {
+        if (immersive) {
             c.systemBarsBehavior = androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
             c.hide(WindowInsetsCompat.Type.systemBars())
         } else {
@@ -147,10 +167,41 @@ private fun PlayerBody(vm: AppViewModel, video: LibraryVideo, onBack: () -> Unit
             }
         }
     }
-    val toggleFullscreen = {
-        activity?.requestedOrientation =
-            if (landscape) ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED else ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+    // After leaving fullscreen on a phone the screen is held upright until the phone is, so it
+    // doesn't flip straight back to landscape; then auto-rotate takes over again.
+    var unlockWhenUpright by rememberSaveable { mutableStateOf(false) }
+    DisposableEffect(unlockWhenUpright) {
+        if (!unlockWhenUpright) return@DisposableEffect onDispose {}
+        val listener = object : OrientationEventListener(context) {
+            override fun onOrientationChanged(degrees: Int) {
+                if (degrees != ORIENTATION_UNKNOWN && (degrees < 25 || degrees > 335)) {
+                    activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+                    unlockWhenUpright = false
+                }
+            }
+        }
+        if (listener.canDetectOrientation()) {
+            listener.enable()
+        } else {
+            activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_UNSPECIFIED
+            unlockWhenUpright = false
+        }
+        onDispose { listener.disable() }
     }
+    val toggleFullscreen: () -> Unit = {
+        if (immersive) {
+            fullscreen = false
+            if (isPhone) {
+                activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+                unlockWhenUpright = true
+            }
+        } else {
+            fullscreen = true
+            unlockWhenUpright = false
+            if (isPhone) activity?.requestedOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        }
+    }
+    BackHandler(enabled = immersive) { toggleFullscreen() }
 
     val scope = rememberCoroutineScope()
     val snackbar = remember { SnackbarHostState() }
@@ -196,17 +247,26 @@ private fun PlayerBody(vm: AppViewModel, video: LibraryVideo, onBack: () -> Unit
             val mark = withContext(Dispatchers.IO) {
                 runCatching { store.addMark(video.key, video.displayName, video.size, start, end, "") }.getOrNull()
             }
-            if (mark != null) editingId = mark.id
+            when {
+                mark == null -> Toast.makeText(context, "Couldn't add mark", Toast.LENGTH_SHORT).show()
+                // No marks list in fullscreen: confirm instead of opening the label editor.
+                immersive -> {
+                    snackbar.currentSnackbarData?.dismiss()
+                    snackbar.showSnackbar("Mark added", duration = SnackbarDuration.Short)
+                }
+                else -> editingId = mark.id
+            }
         }
         Unit
     }
 
     Box(Modifier.fillMaxSize()) {
-        // Two-pane layout in landscape and on wide screens (unfolded foldables, tablets).
-        if (landscape || LocalConfiguration.current.screenWidthDp >= 600) {
-            Landscape(controller, state, marks, video.title, onBack, toggleFullscreen, actions, editingId, onAddMark, landscape)
-        } else {
-            Portrait(controller, state, marks, video.title, onBack, toggleFullscreen, actions, editingId, onAddMark)
+        when {
+            immersive -> Fullscreen(controller, state, marks, video.title, toggleFullscreen, onAddMark)
+            // Two panes only when there's width to spare (tablets, laptops); a near-square
+            // unfolded foldable is better served by the stacked layout with a full-width video.
+            wide -> TwoPane(controller, state, marks, video.title, onBack, toggleFullscreen, actions, editingId, onAddMark)
+            else -> Portrait(controller, state, marks, video.title, onBack, toggleFullscreen, actions, editingId, onAddMark)
         }
         SnackbarHost(snackbar, Modifier.align(Alignment.BottomCenter).navigationBarsPadding().padding(12.dp)) {
             Snackbar(it, containerColor = Brand.surfaceHi, contentColor = Brand.text, actionColor = Brand.accent)
@@ -230,33 +290,39 @@ private fun Portrait(
     ScrollToEditing(listState, marks, editingId, 2)
     // One scrolling list: player and controls first, then the marks, so the marks are always reachable.
     LazyColumn(Modifier.fillMaxSize().background(Brand.ink).statusBarsPadding().navigationBarsPadding().imePadding(), state = listState) {
-      item(key = "player") {
-        Column {
-        Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Brand.text) }
-            Text(title, color = Brand.text, fontSize = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-            IconButton(onClick = onFullscreen) { Icon(Icons.Filled.Fullscreen, "Fullscreen", tint = Brand.text) }
-        }
-        VideoSurface(c.player, onScrub = { c.skip(it) }, onTap = {}, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
-        Column(Modifier.padding(horizontal = 16.dp).padding(top = 12.dp)) {
-            Row(verticalAlignment = Alignment.CenterVertically) {
-                Position(state, Modifier.weight(1f))
-                SpeedChips(state.speed, c::setSpeed)
+        item(key = "player") {
+            Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                TopBar(title, onBack, onFullscreen)
+                VideoSurface(c.player, onScrub = { c.skip(it) }, onTap = {}, modifier = Modifier.fillMaxWidth().aspectRatio(16f / 9f))
+                Column(Modifier.widthIn(max = 680.dp).padding(horizontal = 16.dp).padding(top = 12.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Position(state, Modifier.weight(1f))
+                        SpeedChips(state.speed, c::setSpeed)
+                    }
+                    Timeline(state, marks, onSeek = c::seekTo, modifier = Modifier.padding(top = 4.dp))
+                    FineScrubStrip(state, marks, onScrub = c::seekTo)
+                    Transport(c, Modifier.fillMaxWidth().padding(vertical = 10.dp), playing = state.playing, big = 76)
+                    Tools(c, state, landscape = false, onAddMark = onAddMark)
+                }
             }
-            Timeline(state, marks, onSeek = c::seekTo, modifier = Modifier.padding(top = 4.dp))
-            FineScrubStrip(state, marks, onScrub = c::seekTo)
-            Transport(c, Modifier.fillMaxWidth().padding(vertical = 10.dp), playing = state.playing, big = 72)
-            Tools(c, state, landscape = false, onAddMark = onAddMark)
         }
-        }
-      }
-      item(key = "header") { Box(Modifier.padding(top = 8.dp)) { MarksHeader(marks.size, actions) } }
-      markItems(marks, state.positionMs, editingId, actions)
+        item(key = "header") { Box(Modifier.padding(top = 8.dp)) { MarksHeader(marks.size, actions) } }
+        markItems(marks, state.positionMs, editingId, actions)
     }
 }
 
 @Composable
-private fun Landscape(
+private fun TopBar(title: String, onBack: () -> Unit, onFullscreen: () -> Unit) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Brand.text) }
+        Text(title, color = Brand.text, fontSize = 18.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+        IconButton(onClick = onFullscreen) { Icon(Icons.Filled.Fullscreen, "Fullscreen", tint = Brand.text, modifier = Modifier.size(28.dp)) }
+    }
+}
+
+/** Wide screens: video and controls on the left, the marks list beside them. */
+@Composable
+private fun TwoPane(
     c: PlayerController,
     state: PlayerState,
     marks: List<Mark>,
@@ -266,62 +332,99 @@ private fun Landscape(
     actions: MarkActions,
     editingId: Long?,
     onAddMark: () -> Unit,
-    landscape: Boolean,
 ) {
-    var controlsVisible by remember { mutableStateOf(true) }
-    var interactions by remember { mutableIntStateOf(0) }
-    LaunchedEffect(controlsVisible, interactions) {
-        if (controlsVisible) {
-            delay(3_000)
-            controlsVisible = false
-        }
-    }
-    val bars = if (landscape) Modifier else Modifier.statusBarsPadding().navigationBarsPadding()
-    Row(Modifier.fillMaxSize().background(Brand.ink).then(bars)) {
-        Column(Modifier.weight(0.7f).fillMaxSize()) {
-            Box(Modifier.weight(1f).fillMaxWidth()) {
-                VideoSurface(c.player, onScrub = { c.skip(it) }, onTap = { controlsVisible = !controlsVisible }, modifier = Modifier.fillMaxSize())
-                Row(
-                    Modifier.fillMaxWidth().background(Color(0x990B0D10)).padding(horizontal = 4.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                ) {
-                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back", tint = Brand.text) }
-                    Text(title, color = Brand.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                    IconButton(onClick = onFullscreen) {
-                        if (landscape) Icon(Icons.Filled.FullscreenExit, "Exit fullscreen", tint = Brand.text)
-                        else Icon(Icons.Filled.Fullscreen, "Fullscreen", tint = Brand.text)
-                    }
-                }
-                if (controlsVisible) Box(Modifier.align(Alignment.Center)) {
-                    Transport(c, Modifier.widthIn(max = 420.dp), playing = state.playing, big = 64, dim = true, onInteract = { interactions++ })
-                }
-            }
-            Column(Modifier.padding(horizontal = 12.dp, vertical = 4.dp)) {
+    Row(Modifier.fillMaxSize().background(Brand.ink).statusBarsPadding().navigationBarsPadding()) {
+        Column(Modifier.weight(1f).fillMaxSize()) {
+            TopBar(title, onBack, onFullscreen)
+            VideoSurface(c.player, onScrub = { c.skip(it) }, onTap = {}, modifier = Modifier.weight(1f).fillMaxWidth())
+            Column(Modifier.padding(horizontal = 16.dp, vertical = 6.dp)) {
                 Row(verticalAlignment = Alignment.CenterVertically) {
-                    Text(PlayerMath.formatTime(state.positionMs), color = Brand.text, fontSize = 13.sp)
-                    Timeline(state, marks, onSeek = c::seekTo, modifier = Modifier.weight(1f).padding(horizontal = 8.dp))
-                    Text(PlayerMath.formatTime(state.durationMs), color = Brand.muted, fontSize = 13.sp)
+                    Position(state, Modifier.weight(1f))
+                    SpeedChips(state.speed, c::setSpeed)
                 }
+                Timeline(state, marks, onSeek = c::seekTo)
                 FineScrubStrip(state, marks, onScrub = c::seekTo)
-                BoxWithConstraints(Modifier.fillMaxWidth()) {
-                    if (maxWidth >= 640.dp) {
-                        Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                            Tools(c, state, landscape = true, onAddMark = onAddMark, modifier = Modifier.weight(1f))
-                            SpeedChips(state.speed, c::setSpeed)
-                        }
-                    } else {
-                        Column(Modifier.fillMaxWidth()) {
-                            Tools(c, state, landscape = true, onAddMark = onAddMark)
-                            SpeedChips(state.speed, c::setSpeed)
-                        }
-                    }
+                Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                    Transport(c, Modifier.weight(1f), playing = state.playing, big = 64)
+                    Tools(c, state, landscape = true, onAddMark = onAddMark, modifier = Modifier.weight(1f))
                 }
             }
         }
         MarksPanel(
             marks, state.positionMs, editingId, actions,
-            Modifier.weight(0.3f).fillMaxSize().background(Brand.surface).then(if (landscape) Modifier.statusBarsPadding() else Modifier).imePadding().padding(top = 8.dp),
+            Modifier.width(320.dp).fillMaxHeight().background(Brand.surface).imePadding().padding(top = 8.dp),
         )
+    }
+}
+
+/**
+ * Full-bleed video. Tap to show or hide the controls; they hide themselves after 3 s while playing.
+ * Any touch on the controls restarts that timer.
+ */
+@Composable
+private fun Fullscreen(
+    c: PlayerController,
+    state: PlayerState,
+    marks: List<Mark>,
+    title: String,
+    onExit: () -> Unit,
+    onAddMark: () -> Unit,
+) {
+    var controlsVisible by remember { mutableStateOf(true) }
+    var interactions by remember { mutableIntStateOf(0) }
+    LaunchedEffect(controlsVisible, interactions, state.playing) {
+        if (controlsVisible && state.playing) {
+            delay(3_000)
+            controlsVisible = false
+        }
+    }
+    val scrim = Color(0xB30B0D10)
+    Box(
+        Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+            .pointerInput(Unit) {
+                awaitPointerEventScope {
+                    while (true) {
+                        awaitPointerEvent(PointerEventPass.Initial)
+                        interactions++
+                    }
+                }
+            },
+    ) {
+        VideoSurface(c.player, onScrub = { c.skip(it) }, onTap = { controlsVisible = !controlsVisible }, modifier = Modifier.fillMaxSize())
+        if (!controlsVisible) return@Box
+        val safe = Modifier.windowInsetsPadding(WindowInsets.displayCutout)
+        Row(
+            Modifier.align(Alignment.TopCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(scrim, Color.Transparent)))
+                .then(safe).padding(horizontal = 8.dp, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            IconButton(onClick = onExit) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Exit fullscreen", tint = Brand.text) }
+            Text(title, color = Brand.text, fontSize = 17.sp, fontWeight = FontWeight.Medium, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
+            IconButton(onClick = onExit) { Icon(Icons.Filled.FullscreenExit, "Exit fullscreen", tint = Brand.text, modifier = Modifier.size(30.dp)) }
+        }
+        Transport(
+            c, Modifier.align(Alignment.Center).widthIn(max = 480.dp).fillMaxWidth(),
+            playing = state.playing, big = 76, dim = true,
+        )
+        Column(
+            Modifier.align(Alignment.BottomCenter).fillMaxWidth()
+                .background(Brush.verticalGradient(listOf(Color.Transparent, scrim, scrim)))
+                .then(safe).padding(horizontal = 16.dp).padding(top = 16.dp, bottom = 6.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(PlayerMath.formatTime(state.positionMs), color = Brand.text, fontSize = 14.sp, fontWeight = FontWeight.Medium)
+                Timeline(state, marks, onSeek = c::seekTo, modifier = Modifier.weight(1f).padding(horizontal = 10.dp))
+                Text(PlayerMath.formatTime(state.durationMs), color = Color(0xFFC9CED6), fontSize = 14.sp)
+            }
+            FineScrubStrip(state, marks, onScrub = c::seekTo)
+            Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
+                Tools(c, state, landscape = true, onAddMark = onAddMark, modifier = Modifier.weight(1f))
+                SpeedChips(state.speed, c::setSpeed)
+            }
+        }
     }
 }
 
@@ -414,11 +517,11 @@ private fun Transport(
 private fun TransportButton(icon: ImageVector, description: String, dim: Boolean, onClick: () -> Unit) {
     Box(
         Modifier
-            .size(48.dp)
+            .size(56.dp)
             .background(if (dim) Color(0x990B0D10) else Color.Transparent, CircleShape)
             .clickable(onClick = onClick),
         contentAlignment = Alignment.Center,
-    ) { Icon(icon, description, tint = Brand.text, modifier = Modifier.size(30.dp)) }
+    ) { Icon(icon, description, tint = Brand.text, modifier = Modifier.size(34.dp)) }
 }
 
 @Composable
@@ -438,11 +541,11 @@ private fun Tools(c: PlayerController, state: PlayerState, landscape: Boolean, o
         ToolButton(Icons.Filled.Repeat, abText, abOn, landscape, c::tapAb)
         Row(
             Modifier.background(Brand.accent, if (landscape) RoundedCornerShape(24.dp) else CircleShape).clickable(onClick = onAddMark)
-                .padding(horizontal = if (landscape) 16.dp else 14.dp, vertical = 12.dp),
+                .padding(horizontal = 18.dp, vertical = 14.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
-            Icon(Icons.Filled.Add, "Mark", tint = Color(0xFF131313))
-            Text(" Mark", color = Color(0xFF131313), fontWeight = FontWeight.SemiBold, fontSize = 15.sp, maxLines = 1, softWrap = false)
+            Icon(Icons.Filled.Add, "Mark", tint = Color(0xFF131313), modifier = Modifier.size(26.dp))
+            Text(" Mark", color = Color(0xFF131313), fontWeight = FontWeight.SemiBold, fontSize = 16.sp, maxLines = 1, softWrap = false)
         }
     }
 }
@@ -454,16 +557,16 @@ private fun ToolButton(icon: ImageVector, label: String, on: Boolean, row: Boole
     val mod = Modifier
         .background(if (on) Color(0xFF2B2415) else Color.Transparent, shape)
         .clickable(onClick = onClick)
-        .padding(horizontal = 16.dp, vertical = 10.dp)
+        .padding(horizontal = 16.dp, vertical = 12.dp)
     if (row) {
         Row(mod, verticalAlignment = Alignment.CenterVertically) {
-            Icon(icon, null, tint = tint)
-            Text(" $label", color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+            Icon(icon, null, tint = tint, modifier = Modifier.size(28.dp))
+            Text(" $label", color = tint, fontSize = 16.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
         }
     } else {
         Column(mod, horizontalAlignment = Alignment.CenterHorizontally) {
-            Icon(icon, null, tint = tint)
-            Text(label, color = tint, fontSize = 14.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
+            Icon(icon, null, tint = tint, modifier = Modifier.size(28.dp))
+            Text(label, color = tint, fontSize = 15.sp, fontWeight = FontWeight.Medium, maxLines = 1, softWrap = false)
         }
     }
 }
