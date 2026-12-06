@@ -35,6 +35,45 @@ class BrowseRulesTest {
         assertTrue(BrowseRules.barState(listOf(pasted, shared), home, emptySet(), false) is BrowseBar.Idle)
     }
 
+    @Test fun cleanTitleDropsGenericTitles() {
+        assertEquals("Atkinson County vs Jeff Davis", BrowseRules.cleanTitle("Atkinson County vs Jeff Davis | Hudl"))
+        assertEquals("Atkinson County vs Jeff Davis", BrowseRules.cleanTitle("Atkinson County vs Jeff Davis - Hudl"))
+        assertEquals(null, BrowseRules.cleanTitle(""))
+        assertEquals(null, BrowseRules.cleanTitle("Hudl"))
+        assertEquals(null, BrowseRules.cleanTitle("app.hudl.com/watch/abc"))
+        assertEquals(null, BrowseRules.cleanTitle("https://app.hudl.com/watch"))
+    }
+
+    @Test fun displayTitleNeverShowsGenericFileNames() {
+        val page = "https://app.hudl.com/watch/1"
+        val untitled = FoundStream(url = "https://vc.hudl.com/x/video.ondemand.m3u8?t=1", kind = StreamKind.HLS, pageUrl = page, pageTitle = "Hudl")
+        assertEquals("Hudl video", BrowseRules.displayTitle(untitled))
+        assertEquals("game1", BrowseRules.displayTitle(untitled.copy(url = "https://cdn.example.com/game1.mp4")))
+        assertEquals("Game", BrowseRules.displayTitle(untitled.copy(pageTitle = "Game | Hudl")))
+    }
+
+    @Test fun titleArrivingAfterCaptureRetitlesThatPagesStreams() {
+        StreamRepo.clear()
+        val page = "https://app.hudl.com/watch/1"
+        val other = "https://app.hudl.com/watch/2"
+        StreamRepo.add(FoundStream(url = "https://vc.hudl.com/a/video.ondemand.m3u8", kind = StreamKind.HLS, pageUrl = page, pageTitle = ""))
+        StreamRepo.add(FoundStream(url = "https://vc.hudl.com/b/video.ondemand.m3u8", kind = StreamKind.HLS, pageUrl = other, pageTitle = "Other game"))
+        StreamRepo.add(FoundStream(url = "https://cdn.example.com/p.m3u8", kind = StreamKind.HLS, pageUrl = page, pageTitle = "Pasted link", source = "paste"))
+
+        StreamRepo.retitle(page, "Hudl") // generic: ignored
+        assertEquals("Hudl video", (BrowseRules.barState(StreamRepo.items.value, page, emptySet(), false) as BrowseBar.Ready).title)
+
+        StreamRepo.retitle(page, "Atkinson County vs Jeff Davis | Hudl")
+        assertEquals("Atkinson County vs Jeff Davis", (BrowseRules.barState(StreamRepo.items.value, page, emptySet(), false) as BrowseBar.Ready).title)
+        assertEquals("Other game", StreamRepo.items.value.first { it.pageUrl == other }.pageTitle)
+        assertEquals("Pasted link", StreamRepo.items.value.first { it.source == "paste" }.pageTitle)
+
+        // A re-capture on the same page with no title keeps the good one.
+        StreamRepo.add(FoundStream(url = "https://vc.hudl.com/a/video.ondemand.m3u8?t=2", kind = StreamKind.HLS, pageUrl = page, pageTitle = ""))
+        assertEquals("Atkinson County vs Jeff Davis | Hudl", StreamRepo.items.value.first { it.pageUrl == page && it.source != "paste" }.pageTitle)
+        StreamRepo.clear()
+    }
+
     @Test fun looksLikeVideoPageUsesPathOnly() {
         assertTrue(BrowseRules.looksLikeVideoPage("https://www.hudl.com/video/3/1/a"))
         assertTrue(BrowseRules.looksLikeVideoPage("https://www.hudl.com/watch?v=1"))

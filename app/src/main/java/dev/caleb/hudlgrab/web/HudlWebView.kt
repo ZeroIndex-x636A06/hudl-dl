@@ -179,6 +179,7 @@ class HudlWebView(app: Application) {
                 pageTitle = view.title.orEmpty()
                 _url.value = pageUrl
                 _title.value = pageTitle
+                StreamRepo.retitle(pageUrl, pageTitle)
                 injectSniffer(view)
             }
 
@@ -225,6 +226,7 @@ class HudlWebView(app: Application) {
             override fun onReceivedTitle(view: WebView, title: String) {
                 pageTitle = title
                 _title.value = title
+                StreamRepo.retitle(pageUrl, title)
             }
         }
     }

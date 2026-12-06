@@ -9,7 +9,7 @@ object BrowseRules {
     val VIDEO_PATH_PATTERNS = listOf("/video/", "/watch", "/events/", "/highlights/")
 
     /** Sources whose pageUrl is only a download Referer, not a page that was browsed. */
-    private val NOT_BROWSED = setOf("paste", "intent")
+    val NOT_BROWSED = setOf("paste", "intent")
 
     /** Streams captured on exactly this page (path, query and fragment), newest first. Pasted and shared links never belong to a page. */
     fun streamsForPage(items: List<FoundStream>, currentUrl: String): List<FoundStream> =
@@ -46,13 +46,24 @@ object BrowseRules {
         return if (first.isBlank()) host else "$host / $first"
     }
 
+    /** File names that say nothing about the video (Hudl's playlists are all "video.ondemand.m3u8"). */
+    private val GENERIC_NAMES = setOf("master", "index", "playlist", "manifest", "video", "video.ondemand", "video.ondemand.aligned")
+
+    /**
+     * The page title without Hudl's suffix, or null when it says nothing about the video: blank, just
+     * "Hudl", or the URL WebView reports before the page sets a title.
+     */
+    fun cleanTitle(raw: String): String? {
+        val t = raw.replace(Regex("\\s*[|\\-•–—]\\s*Hudl\\s*$", RegexOption.IGNORE_CASE), "").trim()
+        if (t.length <= 2 || t.equals("Hudl", true)) return null
+        if (t.contains("://") || (' ' !in t && ('/' in t || '.' in t))) return null
+        return t
+    }
+
     fun displayTitle(stream: FoundStream): String {
-        val t = stream.pageTitle
-            .replace(Regex("\\s*[|\\-•]\\s*Hudl\\s*$", RegexOption.IGNORE_CASE), "")
-            .trim()
-        if (t.length > 2 && !t.equals("Hudl", true)) return t
+        cleanTitle(stream.pageTitle)?.let { return it }
         val f = stream.fileName.substringBeforeLast('.').trim()
-        return f.ifBlank { "Hudl video" }
+        return if (f.isBlank() || f.lowercase() in GENERIC_NAMES) "Hudl video" else f
     }
 
     fun barState(
