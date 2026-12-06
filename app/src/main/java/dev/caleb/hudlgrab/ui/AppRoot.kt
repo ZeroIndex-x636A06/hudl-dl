@@ -40,6 +40,7 @@ import dev.caleb.hudlgrab.StreamRepo
 import dev.caleb.hudlgrab.UpdateBus
 import dev.caleb.hudlgrab.ui.browse.BrowseScreen
 import dev.caleb.hudlgrab.ui.home.HomeScreen
+import dev.caleb.hudlgrab.ui.player.PlayerScreen
 import dev.caleb.hudlgrab.ui.signin.SignInScreen
 import dev.caleb.hudlgrab.ui.theme.Brand
 import dev.caleb.hudlgrab.web.BrowseRules
@@ -173,11 +174,9 @@ private fun AppNav(
                 onMenu = onMenu,
             )
         }
-        // Placeholder so a tap on a film does not crash; the real Player replaces it in a later task.
-        composable(Routes.PLAYER_PATTERN) {
-            Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-                androidx.compose.material3.Text("Player coming soon", color = Brand.muted)
-            }
+        composable(Routes.PLAYER_PATTERN) { entry ->
+            // Navigation has already decoded the argument; do not decode it again.
+            PlayerScreen(vm, entry.arguments?.getString("videoKey").orEmpty(), onBack = { nav.popBackStack() })
         }
         composable(
             Routes.BROWSE_PATTERN,

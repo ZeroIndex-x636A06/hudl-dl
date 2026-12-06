@@ -1,0 +1,59 @@
+package dev.caleb.hudlgrab.player
+
+import dev.caleb.hudlgrab.data.Mark
+import kotlin.math.roundToLong
+
+data class AbLoop(val a: Long? = null, val b: Long? = null) {
+    val active: Boolean get() = a != null && b != null
+}
+
+object PlayerMath {
+    val SPEEDS = listOf(0.1f, 0.25f, 0.5f, 0.75f, 1f, 1.25f, 1.5f, 2f)
+    val SPEED_CHIPS = listOf(0.25f, 0.5f, 1f)
+
+    fun frameMs(fps: Float?): Long {
+        val f = if (fps == null || fps.isNaN() || fps <= 0f) 30f else fps
+        return (1000f / f).roundToLong()
+    }
+
+    fun step(positionMs: Long, frames: Int, fps: Float?, durationMs: Long): Long {
+        val target = positionMs + frames * frameMs(fps)
+        val upper = if (durationMs > 0) durationMs else Long.MAX_VALUE
+        return target.coerceIn(0L, upper)
+    }
+
+    fun loop(a: Long, b: Long, positionMs: Long): Long? = if (positionMs >= b) a else null
+
+    fun setAb(current: AbLoop, positionMs: Long): AbLoop {
+        val a = current.a
+        return when {
+            a == null -> AbLoop(a = positionMs)
+            current.b == null -> when {
+                kotlin.math.abs(positionMs - a) <= 100 -> current
+                positionMs < a -> AbLoop(positionMs, a)
+                else -> AbLoop(a, positionMs)
+            }
+            else -> AbLoop()
+        }
+    }
+
+    fun nextMark(marks: List<Mark>, positionMs: Long): Mark? = marks.firstOrNull { it.startMs > positionMs + 250 }
+
+    fun prevMark(marks: List<Mark>, positionMs: Long): Mark? = marks.lastOrNull { it.startMs < positionMs - 250 }
+
+    fun scrubMs(dxDp: Float): Long = (dxDp * 10f).roundToLong()
+
+    fun fineWindow(positionMs: Long, durationMs: Long, windowMs: Long = 180_000): LongRange {
+        if (durationMs <= windowMs) return 0L..maxOf(durationMs, 0L)
+        val start = (positionMs - windowMs / 2).coerceIn(0L, durationMs - windowMs)
+        return start..(start + windowMs)
+    }
+
+    fun formatTime(ms: Long): String {
+        val s = maxOf(ms, 0L) / 1000
+        val h = s / 3600
+        val m = (s % 3600) / 60
+        val sec = s % 60
+        return if (h > 0) "%d:%02d:%02d".format(h, m, sec) else "%d:%02d".format(m, sec)
+    }
+}
