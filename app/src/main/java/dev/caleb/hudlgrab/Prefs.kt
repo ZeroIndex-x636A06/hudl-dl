@@ -6,17 +6,13 @@ import androidx.core.content.edit
 class Prefs(context: Context) {
     private val sp = context.applicationContext.getSharedPreferences("hudl_grab", Context.MODE_PRIVATE)
 
-    var startUrl: String
-        get() = sp.getString(KEY_START, DEFAULT_START) ?: DEFAULT_START
-        set(value) = sp.edit { putString(KEY_START, value) }
+    var signedIn: Boolean
+        get() = sp.getBoolean(KEY_SIGNED_IN, false)
+        set(value) = sp.edit { putBoolean(KEY_SIGNED_IN, value) }
 
-    var introShown: Boolean
-        get() = sp.getBoolean(KEY_INTRO, false)
-        set(value) = sp.edit { putBoolean(KEY_INTRO, value) }
-
-    /** The page URL to attribute a pasted link to: the live page if usable, else the start page. */
-    fun startPageOrWeb(webUrl: String?): String =
-        webUrl?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: startUrl
+    var olderRowDismissed: Boolean
+        get() = sp.getBoolean(KEY_OLDER_DISMISSED, false)
+        set(value) = sp.edit { putBoolean(KEY_OLDER_DISMISSED, value) }
 
     var lastUpdateCheck: Long
         get() = sp.getLong(KEY_UPDATE_AT, 0L)
@@ -49,8 +45,8 @@ class Prefs(context: Context) {
     companion object {
         // Signed-in home feed; Hudl sends a signed-out user to login and then back here.
         const val DEFAULT_START = "https://www.hudl.com/home"
-        private const val KEY_START = "start_url"
-        private const val KEY_INTRO = "intro_shown"
+        private const val KEY_SIGNED_IN = "signed_in"
+        private const val KEY_OLDER_DISMISSED = "older_row_dismissed"
         private const val KEY_UPDATE_AT = "update_checked_at"
         private const val KEY_SKIP_VERSION = "update_skipped"
         private const val KEY_UPDATE_REPO = "update_repo"

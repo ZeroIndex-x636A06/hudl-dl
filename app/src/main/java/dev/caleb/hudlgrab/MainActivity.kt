@@ -90,7 +90,7 @@ class MainActivity : AppCompatActivity() {
 
         val consumed = handleIntent(intent)
         if (!consumed && savedInstanceState == null) {
-            web.loadUrl(prefs.startUrl)
+            web.loadUrl(Prefs.DEFAULT_START)
         }
         maybeShowIntro()
         checkForUpdates(manual = false)
@@ -452,7 +452,7 @@ class MainActivity : AppCompatActivity() {
         popup.setOnMenuItemClickListener { item ->
             when (item.itemId) {
                 reload -> web.reload()
-                startPage -> web.loadUrl(prefs.startUrl)
+                startPage -> web.loadUrl(Prefs.DEFAULT_START)
                 changeStart -> changeStartPage()
                 paste -> showPasteDialog(null)
                 checkUpdates -> {
@@ -509,7 +509,7 @@ class MainActivity : AppCompatActivity() {
                 val stream = FoundStream(
                     url = clip,
                     kind = kind,
-                    pageUrl = prefs.startPageOrWeb(web.url),
+                    pageUrl = (web.url?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: Prefs.DEFAULT_START),
                     pageTitle = "Pasted link",
                     source = "paste",
                 )
@@ -547,7 +547,7 @@ class MainActivity : AppCompatActivity() {
                     val stream = FoundStream(
                         url = v,
                         kind = kind,
-                        pageUrl = prefs.startPageOrWeb(web.url),
+                        pageUrl = (web.url?.takeIf { it.startsWith("http://") || it.startsWith("https://") } ?: Prefs.DEFAULT_START),
                         pageTitle = "Pasted link",
                         source = "paste",
                     )
@@ -817,9 +817,12 @@ class MainActivity : AppCompatActivity() {
 
     // ---- misc ----------------------------------------------------------
 
+    private var introShownThisRun = false
+
     private fun maybeShowIntro() {
-        if (prefs.introShown) return
-        prefs.introShown = true
+        // Intro flag was dropped from Prefs; Task 8 replaces this screen.
+        if (introShownThisRun) return
+        introShownThisRun = true
         AlertDialog.Builder(this)
             .setTitle("How Hudl-dl works")
             .setMessage(
@@ -834,7 +837,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun changeStartPage() {
         val input = EditText(this).apply {
-            setText(prefs.startUrl)
+            setText(Prefs.DEFAULT_START)
             setSelection(text.length)
             setPadding(56, 32, 56, 0)
         }
@@ -846,7 +849,6 @@ class MainActivity : AppCompatActivity() {
             .setPositiveButton("Save") { _, _ ->
                 val v = input.text.toString().trim()
                 if (v.startsWith("http")) {
-                    prefs.startUrl = v
                     web.loadUrl(v)
                 } else {
                     toast("Enter a full URL")
@@ -868,7 +870,7 @@ class MainActivity : AppCompatActivity() {
                 web.clearHistory()
                 StreamRepo.clear()
                 loginHintShown = false
-                web.loadUrl(prefs.startUrl)
+                web.loadUrl(Prefs.DEFAULT_START)
                 toast("Signed out")
             }
             .setNegativeButton("Cancel", null)
@@ -938,7 +940,7 @@ class MainActivity : AppCompatActivity() {
             val stream = FoundStream(
                 url = raw,
                 kind = kind,
-                pageUrl = prefs.startUrl,
+                pageUrl = Prefs.DEFAULT_START,
                 pageTitle = "Shared link",
                 source = "intent",
             )
