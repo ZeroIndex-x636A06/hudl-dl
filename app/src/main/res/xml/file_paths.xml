@@ -7,8 +7,14 @@
     <!-- Videos saved by MediaSaver.saveLegacy() on API 24-28. -->
     <external-path
         name="movies"
-        path="Movies/HudlGrab/" />
+        path="Movies/Hudl-dl/" />
     <external-path
         name="downloads"
+        path="Download/Hudl-dl/" />
+    <external-path
+        name="movies_legacy"
+        path="Movies/HudlGrab/" />
+    <external-path
+        name="downloads_legacy"
         path="Download/HudlGrab/" />
 </paths>

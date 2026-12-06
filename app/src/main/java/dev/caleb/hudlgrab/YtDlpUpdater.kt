@@ -93,7 +93,7 @@ object YtDlpUpdater {
             connectTimeout = 20_000
             readTimeout = 30_000
             setRequestProperty("Accept", "application/json")
-            setRequestProperty("User-Agent", "HudlGrab/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("User-Agent", "Hudl-dl/${BuildConfig.VERSION_NAME}")
         }
         try {
             if (conn.responseCode !in 200..299) {
@@ -127,7 +127,7 @@ object YtDlpUpdater {
             instanceFollowRedirects = true
             connectTimeout = 20_000
             readTimeout = 60_000
-            setRequestProperty("User-Agent", "HudlGrab/${BuildConfig.VERSION_NAME}")
+            setRequestProperty("User-Agent", "Hudl-dl/${BuildConfig.VERSION_NAME}")
             setRequestProperty("Accept-Encoding", "identity")
         }
         try {

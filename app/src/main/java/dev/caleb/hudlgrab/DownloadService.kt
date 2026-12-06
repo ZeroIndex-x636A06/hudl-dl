@@ -211,7 +211,7 @@ class DownloadService : Service() {
                             comment = stream.pageUrl.takeIf { it.startsWith("http") },
                             date = java.text.SimpleDateFormat("yyyy", java.util.Locale.US)
                                 .format(java.util.Date()),
-                            encoder = "Hudl Grab",
+                            encoder = "Hudl-dl",
                         ),
                     )
                     if (!tagged) Log.w(TAG, "Could not write MP4 tags to ${file.name}")
@@ -310,7 +310,7 @@ class DownloadService : Service() {
     private fun buildProgress(title: String, phase: String, percent: Int?, detail: String?): Notification {
         val text = listOf(phase, detail).filterNotNull().filter { it.isNotBlank() }.joinToString("  •  ")
         return NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle(title)
             .setContentText(text)
             .setOngoing(true)
@@ -340,7 +340,7 @@ class DownloadService : Service() {
     private fun showResult(title: String, saved: MediaSaver.Saved, mime: String, note: String?) {
         val body = listOfNotNull(title, saved.displayPath, note).joinToString("\n")
         val builder = NotificationCompat.Builder(this, CHANNEL_ID)
-            .setSmallIcon(android.R.drawable.stat_sys_download_done)
+            .setSmallIcon(R.drawable.ic_notification)
             .setContentTitle("Saved to ${saved.displayPath.substringBeforeLast('/')}")
             .setContentText(note ?: title)
             .setStyle(NotificationCompat.BigTextStyle().bigText(body))

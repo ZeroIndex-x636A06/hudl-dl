@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Android 6-11 full backup rules: only the film database is kept.
+     WebView data, cache, cookies and shared prefs stay out of backups. -->
+<full-backup-content>
+    <include domain="database" path="film.db" />
+</full-backup-content>

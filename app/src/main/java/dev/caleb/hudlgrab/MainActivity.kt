@@ -676,7 +676,7 @@ class MainActivity : AppCompatActivity() {
     private fun requestInstall(release: UpdateChecker.Release) {
         if (!canInstallPackages()) {
             pendingRelease = release
-            toast("Allow installs for Hudl Grab, then tap Update again.")
+            toast("Allow installs for Hudl-dl, then tap Update again.")
             openUnknownSourcesSettings()
             return
         }
@@ -697,7 +697,7 @@ class MainActivity : AppCompatActivity() {
                         "package:$packageName".toUri(),
                     )
                 )
-            }.onFailure { toast("Open Settings → Apps → Hudl Grab → Install unknown apps") }
+            }.onFailure { toast("Open Settings → Apps → Hudl-dl → Install unknown apps") }
         }
     }
 
@@ -708,7 +708,7 @@ class MainActivity : AppCompatActivity() {
         }
         if (!canInstallPackages()) {
             pendingApk = file
-            toast("Allow installs for Hudl Grab, then return here.")
+            toast("Allow installs for Hudl-dl, then return here.")
             openUnknownSourcesSettings()
             return
         }
@@ -815,12 +815,12 @@ class MainActivity : AppCompatActivity() {
         if (prefs.introShown) return
         prefs.introShown = true
         AlertDialog.Builder(this)
-            .setTitle("How Hudl Grab works")
+            .setTitle("How Hudl-dl works")
             .setMessage(
                 "1. Sign in to Hudl here — the app keeps the session, no cookie export.\n\n" +
                     "2. Open the film and press play.\n\n" +
                     "3. The stream is captured automatically. Tap “Download now”.\n\n" +
-                    "Downloads land in Movies/HudlGrab as MP4."
+                    "Downloads land in Movies/Hudl-dl as MP4."
             )
             .setPositiveButton("Got it", null)
             .show()
@@ -878,7 +878,7 @@ class MainActivity : AppCompatActivity() {
             AlertDialog.Builder(this@MainActivity)
                 .setTitle("How it works")
                 .setMessage(
-                    "Hudl Grab watches the WebView's own network traffic for HLS (.m3u8) " +
+                    "Hudl-dl watches the WebView's own network traffic for HLS (.m3u8) " +
                         "and direct MP4 requests. When you press play, it replays that request " +
                         "with the same cookies and headers, downloads every segment and remuxes " +
                         "to MP4 on-device.\n\n" +

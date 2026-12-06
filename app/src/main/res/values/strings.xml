@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Hudl Grab</string>
+    <string name="app_name">Hudl-dl</string>
     <string name="capture_hint">Play the video — the stream appears here automatically.</string>
     <string name="no_streams">Nothing captured yet.\n\nSign in, open a video and press play.\n\nIf the player is a live game, capture happens when the stream starts.</string>
     <string name="paste_url">Paste URL</string>
