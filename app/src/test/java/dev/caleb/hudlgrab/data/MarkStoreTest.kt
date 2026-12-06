@@ -55,6 +55,20 @@ class MarkStoreTest {
     }
 
     @Test
+    fun recordSeenAndEmptyPruneDoNotBumpVersion() {
+        val k = videoKey("a.mp4", 10)
+        store.addMark(k, "a.mp4", 10, 0, null, "")
+        val before = store.version.value
+        store.recordSeen(setOf(k))
+        assertEquals(before, store.version.value)
+        assertEquals(0, store.prune(setOf(k), fullVisibility = true))
+        assertEquals(before, store.version.value)
+        t += MarkStore.GRACE_MS + 1
+        assertEquals(1, store.prune(emptySet(), fullVisibility = true))
+        assertTrue(store.version.value > before)
+    }
+
+    @Test
     fun pruneRespectsGraceAndVisibility() {
         val k = videoKey("a.mp4", 10)
         store.addMark(k, "a.mp4", 10, 0, null, "")

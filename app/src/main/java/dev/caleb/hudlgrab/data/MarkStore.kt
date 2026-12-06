@@ -102,7 +102,8 @@ class MarkStore(private val db: FilmDb, private val now: () -> Long = System::cu
     fun recordSeen(visibleKeys: Set<String>) {
         if (visibleKeys.isEmpty()) return
         val seen = now()
-        write {
+        // Bookkeeping only: nothing the UI shows changes, so version is not bumped.
+        write(bump = false) {
             for (key in visibleKeys) {
                 update("video", ContentValues().apply { put("last_seen_at", seen) }, "key = ?", arrayOf(key))
             }
@@ -117,18 +118,21 @@ class MarkStore(private val db: FilmDb, private val now: () -> Long = System::cu
     fun prune(visibleKeys: Set<String>, fullVisibility: Boolean): Int {
         if (!fullVisibility) return 0
         val cutoff = now() - GRACE_MS
-        return write {
+        // Bumps version only when rows were actually deleted; see the controller ruling.
+        val deleted = write(bump = false) {
             val stale = rawQuery("SELECT key FROM video WHERE last_seen_at < ?", arrayOf(cutoff.toString()))
                 .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
-            var deleted = 0
+            var count = 0
             for (key in stale) {
                 if (key !in visibleKeys) {
                     delete("video", "key = ?", arrayOf(key))
-                    deleted++
+                    count++
                 }
             }
-            deleted
+            count
         }
+        if (deleted > 0) _version.value += 1
+        return deleted
     }
 
     /** Videos that have marks but are not in [visibleKeys]. */
@@ -137,8 +141,8 @@ class MarkStore(private val db: FilmDb, private val now: () -> Long = System::cu
             .use { c -> buildList { while (c.moveToNext()) add(c.getString(0)) } }
             .count { it !in visibleKeys }
 
-    /** Runs [block] in one transaction, then bumps [version]. */
-    private fun <T> write(block: SQLiteDatabase.() -> T): T {
+    /** Runs [block] in one transaction, then bumps [version] unless [bump] is false. */
+    private fun <T> write(bump: Boolean = true, block: SQLiteDatabase.() -> T): T {
         val database = db.writableDatabase
         database.beginTransaction()
         val result = try {
@@ -146,7 +150,7 @@ class MarkStore(private val db: FilmDb, private val now: () -> Long = System::cu
         } finally {
             database.endTransaction()
         }
-        _version.value += 1
+        if (bump) _version.value += 1
         return result
     }
 
