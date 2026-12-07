@@ -126,3 +126,12 @@ dependencies {
     testImplementation("org.robolectric:robolectric:4.17")
     testImplementation("androidx.test:core:1.6.1")
 }
+
+// A release built without -PappVersionName would carry the debug default above, and the
+// in-app updater would then keep offering that release over itself. Refuse to build one.
+gradle.taskGraph.whenReady {
+    val release = listOf(":app:assembleRelease", ":app:bundleRelease").any { hasTask(it) }
+    if (release && !project.hasProperty("appVersionName")) {
+        throw GradleException("Release builds need -PappVersionName=X.Y.Z (from the git tag).")
+    }
+}
