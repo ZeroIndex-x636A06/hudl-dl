@@ -12,6 +12,13 @@ import javax.net.ssl.SSLException
 class InsufficientStorageException(val neededBytes: Long, val freeBytes: Long) :
     IOException("Not enough storage: need ${Fmt.bytes(neededBytes)}, have ${Fmt.bytes(freeBytes)}")
 
+/**
+ * The downloaded film vanished before it could be saved. Android deletes files in an app's
+ * cache when storage runs low, which is why work files no longer live there.
+ */
+class WorkFileMissingException(file: File) :
+    IOException("The downloaded film was removed before it could be saved (${file.name}).")
+
 /** What kind of failure it was, so the error card can offer the right fix. */
 enum class ErrorKind { STORAGE, EXPIRED, NETWORK, OTHER }
 
@@ -50,6 +57,9 @@ object DownloadErrors {
         causes.filterIsInstance<InsufficientStorageException>().firstOrNull()?.let {
             return ErrorKind.STORAGE to storageMessage(it.neededBytes, it.freeBytes)
         }
+        if (causes.any { it is WorkFileMissingException }) {
+            return ErrorKind.STORAGE to "Your phone deleted the downloaded film to free up space before it could be saved. Free up space, then tap Retry."
+        }
         if (causes.any { isStorageCause(it) }) {
             return ErrorKind.STORAGE to "Your phone ran out of storage while saving this film. Free up space, then tap Retry."
         }
@@ -84,7 +94,7 @@ object DownloadErrors {
             "converts, and your phone has ${Fmt.bytes(free)}. Free up space, then tap Retry."
 
     private fun isStorageCause(t: Throwable): Boolean {
-        if (t is InsufficientStorageException) return true
+        if (t is InsufficientStorageException || t is WorkFileMissingException) return true
         val m = t.message ?: return false
         return "ENOSPC" in m || "No space left" in m || "EDQUOT" in m
     }

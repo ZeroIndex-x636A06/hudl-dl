@@ -219,15 +219,15 @@ class DownloadService : Service() {
                     title = title,
                 )
                 val engine: DownloadEngine = when (stream.kind) {
-                    StreamKind.HLS -> HlsDownloader(cacheDir, net)
-                    StreamKind.MP4 -> DirectDownloader(cacheDir, net)
+                    StreamKind.HLS -> HlsDownloader(workDir, net)
+                    StreamKind.MP4 -> DirectDownloader(workDir, net)
                 }
 
                 suspend fun runYtDlp(): DownloadOutcome? {
                     return try {
                         YtDlpBridge.download(
                             context = this@DownloadService,
-                            cacheDir = cacheDir,
+                            workDir = workDir,
                             request = request,
                             onProgress = ::progress,
                             cancelCheck = { !self.isActive },
@@ -264,6 +264,7 @@ class DownloadService : Service() {
 
                 var file = outcome.file
                 leftover = file
+                requirePresent(file)
                 var mime = outcome.mime
                 // yt-dlp writes raw MPEG-TS bytes into a file named .mp4 when it has
                 // no ffmpeg to remux with, so trust the content over the extension.
@@ -272,7 +273,7 @@ class DownloadService : Service() {
                     progress(Progress("Converting", 0, "Converting to MP4", Stage.CONVERT))
                     // Never derive this from the input's name: TS bytes in a ".mp4" file
                     // would make input and output the same path.
-                    val mp4 = File(cacheDir, "remux_${System.currentTimeMillis()}.mp4")
+                    val mp4 = File(workDir, "remux_${System.currentTimeMillis()}.mp4")
                     val remuxed = TsRemuxer.remux(file, mp4) { pct ->
                         progress(Progress("Converting", pct, "Converting to MP4", Stage.CONVERT))
                     }
@@ -300,6 +301,7 @@ class DownloadService : Service() {
                     if (!tagged) Log.w(TAG, "Could not write MP4 tags to ${file.name}")
                 }
 
+                requirePresent(file)
                 val saved = MediaSaver.save(
                     context = this@DownloadService,
                     src = file,
@@ -341,18 +343,33 @@ class DownloadService : Service() {
     }
 
     /**
+     * Where films are downloaded, converted and tagged before they are saved. Not [getCacheDir]:
+     * Android deletes cache files when storage runs low, even mid-download, and a film plus its
+     * converted copy is exactly what runs storage low.
+     */
+    private val workDir: File
+        get() = File(noBackupFilesDir, "downloads").apply { mkdirs() }
+
+    private fun requirePresent(file: File) {
+        if (!file.isFile || file.length() == 0L) throw WorkFileMissingException(file)
+    }
+
+    /**
      * Deletes partial files a crash or force-stop left behind; on a long film they can be gigabytes.
-     * Only one download runs at a time, so nothing here is still in use.
+     * Only one download runs at a time, so nothing here is still in use. Also clears the cache
+     * folder that versions before 1.2.1 used.
      */
     private fun sweepCache() {
         val prefixes = listOf("hls_", "remux_", "direct_", "ytdlp_")
-        cacheDir.listFiles()?.forEach { f ->
-            if (f.isFile && (prefixes.any { f.name.startsWith(it) } || f.name.endsWith(".tags.tmp"))) {
-                val size = f.length()
-                if (f.delete()) Log.i(TAG, "Removed leftover ${f.name} (${Fmt.bytes(size)})")
+        for (dir in listOf(workDir, cacheDir)) {
+            dir.listFiles()?.forEach { f ->
+                if (f.isFile && (prefixes.any { f.name.startsWith(it) } || f.name.endsWith(".tags.tmp"))) {
+                    val size = f.length()
+                    if (f.delete()) Log.i(TAG, "Removed leftover ${f.name} (${Fmt.bytes(size)})")
+                }
             }
+            File(dir, "ytdlp").deleteRecursively()
         }
-        File(cacheDir, "ytdlp").listFiles()?.forEach { it.deleteRecursively() }
     }
 
     private fun buildNet(stream: FoundStream, url: String): Net = NetFactory.forStream(stream, url)

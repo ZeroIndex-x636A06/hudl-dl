@@ -52,7 +52,7 @@ object YtDlpBridge {
 
     suspend fun download(
         context: Context,
-        cacheDir: File,
+        workDir: File,
         request: DownloadRequest,
         onProgress: (Progress) -> Unit,
         cancelCheck: () -> Boolean,
@@ -64,7 +64,7 @@ object YtDlpBridge {
 
         // A fresh directory per run, so the "newest file" fallback in Python can
         // never pick up a leftover from an earlier download.
-        val outDir = File(cacheDir, "ytdlp")
+        val outDir = File(workDir, "ytdlp")
         outDir.deleteRecursively()
         outDir.mkdirs()
         val sink = Sink({ percent, detail ->
@@ -89,11 +89,11 @@ object YtDlpBridge {
                 .filter { it.path.isNotBlank() && it.isFile && it.length() > 0 }
             val outcome = when (files.size) {
                 0 -> null
-                1 -> files[0].moveTo(cacheDir).let { DownloadOutcome(it, mimeFor(it), request.title, ENGINE) }
+                1 -> files[0].moveTo(workDir).let { DownloadOutcome(it, mimeFor(it), request.title, ENGINE) }
                 // Best video-only + best audio-only: merge on-device (yt-dlp has no ffmpeg here).
                 else -> {
                     onProgress(Progress("Converting", 0, "Merging video + audio", Stage.CONVERT))
-                    val merged = File(cacheDir, "ytdlp_${System.currentTimeMillis()}.mp4")
+                    val merged = File(workDir, "ytdlp_${System.currentTimeMillis()}.mp4")
                     val ok = TsRemuxer.remux(files, merged) { pct ->
                         onProgress(Progress("Converting", pct, "Merging video + audio", Stage.CONVERT))
                     }
@@ -101,7 +101,7 @@ object YtDlpBridge {
                         DownloadOutcome(merged, "video/mp4", request.title, ENGINE)
                     } else {
                         Log.w(TAG, "Could not merge yt-dlp formats ${files.map { it.name }}; keeping video only")
-                        files[0].moveTo(cacheDir).let {
+                        files[0].moveTo(workDir).let {
                             DownloadOutcome(it, mimeFor(it), request.title, ENGINE,
                                 note = "Audio couldn't be merged; saved video only.")
                         }
