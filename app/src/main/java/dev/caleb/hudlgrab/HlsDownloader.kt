@@ -61,7 +61,7 @@ object Fmt {
 }
 
 class HlsDownloader(
-    private val cacheDir: File,
+    private val workDir: File,
     private val net: Net,
 ) : DownloadEngine {
     override val name = "hls"
@@ -98,12 +98,12 @@ class HlsDownloader(
             // BANDWIDTH is the peak rate, so this overestimates a little; better to warn early
             // than to fail two hours in.
             val seconds = video.segments.sumOf { it.duration }
-            StorageCheck.ensureRoomFor(cacheDir, (bandwidth / 8.0 * seconds).toLong())
+            StorageCheck.ensureRoomFor(workDir, (bandwidth / 8.0 * seconds).toLong())
 
             val stamp = System.currentTimeMillis()
-            val videoFile = File(cacheDir, "hls_v_$stamp.${if (video.isFmp4) "mp4" else "ts"}")
-            val audioFile = audio?.let { File(cacheDir, "hls_a_$stamp.${if (it.isFmp4) "mp4" else "ts"}") }
-            val mp4Out = File(cacheDir, "hls_$stamp.mp4")
+            val videoFile = File(workDir, "hls_v_$stamp.${if (video.isFmp4) "mp4" else "ts"}")
+            val audioFile = audio?.let { File(workDir, "hls_a_$stamp.${if (it.isFmp4) "mp4" else "ts"}") }
+            val mp4Out = File(workDir, "hls_$stamp.mp4")
 
             val totalSegments = video.segments.size + (audio?.segments?.size ?: 0)
             val doneSegments = AtomicInteger(0)
@@ -281,21 +281,21 @@ class HlsDownloader(
 }
 
 class DirectDownloader(
-    private val cacheDir: File,
+    private val workDir: File,
     private val net: Net,
 ) : DownloadEngine {
     override val name = "direct"
 
     override suspend fun download(req: DownloadRequest, onProgress: (Progress) -> Unit): DownloadOutcome =
         withContext(Dispatchers.IO) {
-            val outFile = File(cacheDir, "direct_${System.currentTimeMillis()}.mp4")
+            val outFile = File(workDir, "direct_${System.currentTimeMillis()}.mp4")
             val conn = net.open(req.url)
             var ok = false
             try {
                 val code = conn.responseCode
                 if (code !in 200..299) throw HttpStatusException(code, req.url)
                 val total = conn.contentLengthLong
-                StorageCheck.ensureRoomFor(cacheDir, total)
+                StorageCheck.ensureRoomFor(workDir, total)
                 conn.inputStream.use { input ->
                     FileOutputStream(outFile).buffered(1 shl 20).use { out ->
                         val buf = ByteArray(256 * 1024)

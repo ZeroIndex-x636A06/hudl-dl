@@ -49,4 +49,13 @@ class DownloadErrorsTest {
         assertEquals(ErrorKind.NETWORK, e.kind)
         assertFalse(DownloadErrors.isStorage(UnknownHostException("x")))
     }
+
+    /** The film was deleted from under the app (low storage) between download and save. */
+    @Test
+    fun missingWorkFileIsAStorageError() {
+        val e = DownloadErrors.describe(WorkFileMissingException(java.io.File("/x/ytdlp_1.mp4")), wasQueued = false, sawData = true)
+        assertEquals(ErrorKind.STORAGE, e.kind)
+        assertEquals("Your phone deleted the downloaded film to free up space before it could be saved. Free up space, then tap Retry.", e.message)
+        assertTrue(DownloadErrors.isStorage(WorkFileMissingException(java.io.File("/x/a.mp4"))))
+    }
 }
