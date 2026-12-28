@@ -10,6 +10,7 @@ import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.security.MessageDigest
+import java.util.zip.ZipInputStream
 
 /**
  * Keeps the embedded yt-dlp current without shipping a new APK: checks PyPI once a
@@ -30,20 +31,17 @@ object YtDlpUpdater {
     )
 
     /**
-     * Returns the version now in use, or null if Python/yt-dlp isn't available.
+     * Returns the version now in use, or null if it can't be read or no check was due.
      * Never throws: an offline check just keeps the bundled version.
      */
     suspend fun ensureLatest(context: Context, prefs: Prefs, force: Boolean = false): String? =
         withContext(Dispatchers.IO) {
             val now = System.currentTimeMillis()
-            // Checked first: version() starts Python and imports yt-dlp, which is slow
-            // and pointless on every launch inside the daily window.
-            if (!force && now - prefs.ytdlpCheckedAt in 0 until CHECK_INTERVAL_MS) {
-                return@withContext prefs.ytdlpWheelVersion
-                    ?: runCatching { YtDlpBridge.version(context) }.getOrNull()
-            }
-            val current = runCatching { YtDlpBridge.version(context) }.getOrNull()
+            if (!force && now - prefs.ytdlpCheckedAt in 0 until CHECK_INTERVAL_MS) return@withContext null
             prefs.ytdlpCheckedAt = now
+            // This runs at launch, so it must not start Python: that is slow, and wasted on the
+            // many sessions that never need the fallback engine.
+            val current = installedVersion(context, prefs)
 
             val info = runCatching { fetchInfo() }.getOrNull() ?: return@withContext current
             if (current != null && !UpdateChecker.isNewer(info.version, current)) {
@@ -87,6 +85,21 @@ object YtDlpUpdater {
             prefs.ytdlpWheelVersion = info.version
             info.version
         }
+
+    /** The downloaded wheel's version, else the bundled one, read from its package folder's name. */
+    private fun installedVersion(context: Context, prefs: Prefs): String? {
+        prefs.ytdlpWheelVersion?.let { v ->
+            val wheels = YtDlpBridge.wheelDir(context).list().orEmpty()
+            if (wheels.any { it.startsWith("yt_dlp-") && it.endsWith(".whl") }) return v
+        }
+        return runCatching {
+            ZipInputStream(context.assets.open("chaquopy/requirements-common.imy").buffered(1 shl 16)).use { zip ->
+                generateSequence { zip.nextEntry }.firstNotNullOfOrNull { BUNDLED.find(it.name)?.groupValues?.get(1) }
+            }
+        }.getOrNull()
+    }
+
+    private val BUNDLED = Regex("^yt_dlp-([^/]+)\\.dist-info/")
 
     private fun fetchInfo(): Info {
         val conn = (URL(PYPI_JSON).openConnection() as HttpURLConnection).apply {

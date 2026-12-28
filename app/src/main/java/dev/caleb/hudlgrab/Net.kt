@@ -56,7 +56,7 @@ class Net(
         try {
             val code = conn.responseCode
             val stream: InputStream = if (code in 200..299) conn.inputStream else conn.errorStream ?: ByteArrayInputStream(ByteArray(0))
-            val bytes = stream.use { readAll(it, maxBytes) }
+            val bytes = stream.use { readAll(it, conn.contentLength, maxBytes) }
             if (code !in 200..299) throw HttpStatusException(code, url)
             return Response(code, bytes, conn.contentType)
         } finally {
@@ -66,7 +66,19 @@ class Net(
 
     fun text(url: String): String = read(url, maxBytes = 16 * 1024 * 1024).bytes.toString(Charsets.UTF_8)
 
-    private fun readAll(input: InputStream, maxBytes: Int): ByteArray {
+    private fun readAll(input: InputStream, length: Int, maxBytes: Int): ByteArray {
+        if (length > maxBytes) throw IOException("Response larger than expected (${maxBytes} bytes)")
+        if (length > 0) {
+            // Segments are megabytes each: fill one buffer rather than growing and copying it.
+            val bytes = ByteArray(length)
+            var n = 0
+            while (n < length) {
+                val r = input.read(bytes, n, length - n)
+                if (r < 0) break
+                n += r
+            }
+            return if (n == length) bytes else bytes.copyOf(n)
+        }
         val out = ByteArrayOutputStream(64 * 1024)
         val buf = ByteArray(64 * 1024)
         var total = 0

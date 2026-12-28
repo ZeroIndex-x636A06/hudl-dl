@@ -1,5 +1,6 @@
 package dev.caleb.hudlgrab
 
+import android.app.Activity
 import android.app.Application
 import android.database.ContentObserver
 import android.net.Uri
@@ -18,9 +19,11 @@ import dev.caleb.hudlgrab.library.VideoSource
 import dev.caleb.hudlgrab.library.mediaAccess
 import dev.caleb.hudlgrab.web.BrowseRules
 import dev.caleb.hudlgrab.web.HudlWebView
+import dev.caleb.hudlgrab.web.WebEvent
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -31,7 +34,37 @@ enum class StartRoute { SIGNIN, HOME }
 
 class AppViewModel(app: Application) : AndroidViewModel(app) {
     val prefs = Prefs(app)
-    val web = HudlWebView(app)
+
+    val webEvents = MutableSharedFlow<WebEvent>(extraBufferCapacity = 16)
+    private var webActivity: Activity? = null
+    private var activityResumed = false
+
+    // Loading the browser engine is most of a cold start, and Home doesn't need it: it is created
+    // when a screen first shows a web page. Main thread only.
+    private val lazyWeb = lazy(LazyThreadSafetyMode.NONE) {
+        HudlWebView(app, webEvents).also { w ->
+            webActivity?.let(w::attach)
+            if (activityResumed) w.onResume()
+        }
+    }
+    val web: HudlWebView by lazyWeb
+    private val webOrNull: HudlWebView? get() = if (lazyWeb.isInitialized()) web else null
+
+    fun attachWeb(activity: Activity) {
+        webActivity = activity
+        webOrNull?.attach(activity)
+    }
+
+    fun detachWeb() {
+        webActivity = null
+        webOrNull?.detach()
+    }
+
+    fun setActivityResumed(resumed: Boolean) {
+        activityResumed = resumed
+        if (resumed) webOrNull?.onResume() else webOrNull?.onPause()
+    }
+
     val store = MarkStore(FilmDb(app))
     private val source: VideoSource =
         if (Build.VERSION.SDK_INT >= 29) MediaStoreSource(app) else LegacyDirSource(app)
@@ -95,6 +128,6 @@ class AppViewModel(app: Application) : AndroidViewModel(app) {
 
     override fun onCleared() {
         getApplication<Application>().contentResolver.unregisterContentObserver(observer)
-        web.destroy()
+        webOrNull?.destroy()
     }
 }

@@ -41,12 +41,15 @@ class MainActivity : AppCompatActivity() {
             navigationBarStyle = SystemBarStyle.dark(Color.TRANSPARENT),
         )
         super.onCreate(savedInstanceState)
-        vm.web.attach(this)
+        // Read once, at the app's first HTTP request. A film loads over up to 12 connections (video and
+        // audio); keeping only the default 5 open means a new TLS handshake for most segments.
+        System.setProperty("http.maxConnections", "12")
+        vm.attachWeb(this)
         dialogs = AppDialogs(this, vm.prefs)
 
         // Collect for the Activity's whole life so OpenExternal and Toast are never dropped.
         lifecycleScope.launch {
-            vm.web.events.collect { event ->
+            vm.webEvents.collect { event ->
                 when (event) {
                     is WebEvent.Toast -> toast(event.text)
                     is WebEvent.OpenExternal -> openExternally(event.url)
@@ -112,18 +115,18 @@ class MainActivity : AppCompatActivity() {
 
     override fun onResume() {
         super.onResume()
-        vm.web.onResume()
+        vm.setActivityResumed(true)
         dialogs.resumePendingInstall()
     }
 
     override fun onPause() {
-        vm.web.onPause()
+        vm.setActivityResumed(false)
         super.onPause()
     }
 
     override fun onDestroy() {
         // The ViewModel outlives a rotation; just stop pointing the WebView at this Activity.
-        vm.web.detach()
+        vm.detachWeb()
         super.onDestroy()
     }
 
