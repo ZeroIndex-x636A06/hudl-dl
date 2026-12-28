@@ -29,9 +29,17 @@ android {
             ?: "ZeroIndex-x636A06/hudl-dl"
         buildConfigField("String", "UPDATE_REPO", "\"$updateRepo\"")
 
+        // Phones are arm64. x86_64 is only for emulators and would add 16 MB to every download, so
+        // builds made for release (which must pass -PappVersionName) leave it out.
         ndk {
-            abiFilters += listOf("arm64-v8a", "x86_64")
+            abiFilters += "arm64-v8a"
+            if (!project.hasProperty("appVersionName")) abiFilters += "x86_64"
         }
+    }
+
+    // The app is English only; drop the 80 other languages its libraries bring.
+    androidResources {
+        localeFilters += "en"
     }
 
     buildFeatures {
@@ -70,10 +78,21 @@ android {
         }
         release {
             signingConfig = releaseSigning
-            isMinifyEnabled = false
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"), "proguard-rules.pro")
         }
+        // The release build under its own app id, able to reach the local test server (tools/dl.sh).
+        // It installs next to the real app, so testing never touches its data or sign-in.
+        create("perf") {
+            initWith(getByName("release"))
+            applicationIdSuffix = ".perf"
+            signingConfig = signingConfigs.getByName("debug")
+            matchingFallbacks += "release"
+        }
     }
+
+    sourceSets.getByName("perf").res.srcDir("src/debug/res")
 
     testOptions {
         unitTests.isReturnDefaultValues = true

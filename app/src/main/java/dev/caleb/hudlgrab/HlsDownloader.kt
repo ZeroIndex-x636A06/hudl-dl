@@ -2,11 +2,10 @@ package dev.caleb.hudlgrab
 
 import android.util.Log
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Deferred
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
-import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
-import kotlinx.coroutines.currentCoroutineContext
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.ensureActive
 import kotlinx.coroutines.sync.Mutex
@@ -175,24 +174,24 @@ class HlsDownloader(
         return DownloadOutcome(videoFile, if (fmp4) "video/mp4" else "video/mp2t", title, name, note)
     }
 
-    /** Downloads every segment of [playlist] into [out], in order, [CONCURRENCY] at a time. */
-    private suspend fun fetchPlaylist(playlist: MediaPlaylist, out: File, tick: (Int) -> Unit) {
-        val segments = playlist.segments
+    /**
+     * Downloads every segment of [playlist] into [out], in order. [CONCURRENCY] are always in flight:
+     * a slow one holds back the writing, not the next requests, until the window is full.
+     */
+    private suspend fun fetchPlaylist(playlist: MediaPlaylist, out: File, tick: (Int) -> Unit) = coroutineScope {
         FileOutputStream(out).buffered(1 shl 20).use { stream ->
             playlist.map?.let { stream.write(fetchMap(it)) }
-            var idx = 0
-            while (idx < segments.size) {
-                currentCoroutineContext().ensureActive()
-                val end = minOf(idx + CONCURRENCY, segments.size)
-                val parts = coroutineScope {
-                    segments.subList(idx, end).map { seg -> async { fetchSegment(seg) } }.awaitAll()
-                }
-                for (part in parts) {
-                    stream.write(part)
-                    tick(part.size)
-                }
-                idx = end
+            val window = ArrayDeque<Deferred<ByteArray>>(CONCURRENCY)
+            suspend fun writeOldest() {
+                val part = window.removeFirst().await()
+                stream.write(part)
+                tick(part.size)
             }
+            for (seg in playlist.segments) {
+                if (window.size == CONCURRENCY) writeOldest()
+                window.addLast(async { fetchSegment(seg) })
+            }
+            while (window.isNotEmpty()) writeOldest()
         }
     }
 

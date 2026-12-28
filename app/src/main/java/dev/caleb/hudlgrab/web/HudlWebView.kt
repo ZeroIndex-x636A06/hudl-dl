@@ -38,7 +38,7 @@ sealed interface WebEvent {
  * on a [MutableContextWrapper]; [attach]/[detach] swap in the current Activity as its base context.
  */
 @SuppressLint("SetJavaScriptEnabled")
-class HudlWebView(app: Application) {
+class HudlWebView(app: Application, private val _events: MutableSharedFlow<WebEvent>) {
     private val wrapper = MutableContextWrapper(app)
     private val handler = Handler(Looper.getMainLooper())
     private var destroyed = false
@@ -52,7 +52,6 @@ class HudlWebView(app: Application) {
     val title: StateFlow<String> = _title.asStateFlow()
     private val _progress = MutableStateFlow(0)
     val progress: StateFlow<Int> = _progress.asStateFlow()
-    private val _events = MutableSharedFlow<WebEvent>(extraBufferCapacity = 16)
     val events: SharedFlow<WebEvent> = _events.asSharedFlow()
 
     val webView: WebView = WebView(wrapper)

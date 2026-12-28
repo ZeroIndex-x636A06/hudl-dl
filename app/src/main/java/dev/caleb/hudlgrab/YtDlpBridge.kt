@@ -2,6 +2,7 @@ package dev.caleb.hudlgrab
 
 import android.content.Context
 import android.util.Log
+import androidx.core.content.edit
 import com.chaquo.python.Python
 import com.chaquo.python.android.AndroidPlatform
 import kotlinx.coroutines.Dispatchers
@@ -36,9 +37,24 @@ object YtDlpBridge {
 
     private fun python(context: Context): Python {
         if (!Python.isStarted()) {
+            removeDamagedFiles(context.applicationContext)
             Python.start(AndroidPlatform(context.applicationContext))
         }
         return Python.getInstance()
+    }
+
+    /**
+     * A phone that loses power soon after Python first ran can keep its unpacked files as empty ones,
+     * and Python then aborts the whole app. Without them (and Chaquopy's record of them) they are
+     * unpacked again.
+     */
+    private fun removeDamagedFiles(app: Context) {
+        val dir = File(app.filesDir, "chaquopy")
+        val damaged = dir.walk().any { it.isFile && it.length() == 0L && it.extension in setOf("imy", "so", "pem") }
+        if (!damaged) return
+        Log.w(TAG, "Unpacking damaged Python files again")
+        dir.deleteRecursively()
+        app.getSharedPreferences("chaquopy", Context.MODE_PRIVATE).edit(commit = true) { clear() }
     }
 
     /** Version of the yt-dlp that would actually run right now (wheel override wins). */
